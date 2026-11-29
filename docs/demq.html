@@ -17630,7 +17630,7 @@ function showStaffScoreStage3() {
         return;
     }
 
-    // Ensure the latest Stage 1/2 results exist before drawing this view.
+    // Stage 1/2 are deliberately left unchanged. Stage 3 only reads their results.
     if (!Array.isArray(estimatedKeySegments) || estimatedKeySegments.length === 0) {
         keyEstimationStage12();
     }
@@ -17639,92 +17639,125 @@ function showStaffScoreStage3() {
     const weight = Math.max(0, Number(weightInput?.value ?? 3) || 0);
     const notes = scoreData.slice().sort((a, b) => Number(a.start) - Number(b.start));
     const songEnd = notes.reduce((m, n) => Math.max(m, Number(n.stop) || Number(n.start)), 0);
-    const rawSegments = estimatedKeySegments.slice().sort((a,b) => a.startTick - b.startTick);
-
-    // Fill gaps in Stage 1/2's key-labelled segments so every note can be drawn.
-    const segments = rawSegments.map((s, i) => ({
+    const rawSegments = estimatedKeySegments.slice().sort((a, b) => a.startTick - b.startTick);
+    const segments = rawSegments.map(s => ({
         ...s,
         startTick: Number(s.startTick),
         endTick: Number(s.endTick)
     }));
+
     if (!segments.length) {
-        segments.push({
-            startTick: 0, endTick: Math.max(songEnd + 1, 1),
-            estKey: null, estScaleType: null, rootPc: null, labelType: null
-        });
+        segments.push({ startTick: 0, endTick: Math.max(songEnd + 1, 1), estKey: null, estScaleType: null, rootPc: null });
     } else {
         if (segments[0].startTick > 0) {
-            segments.unshift({
-                startTick: 0, endTick: segments[0].startTick,
-                estKey: null, estScaleType: null, rootPc: null, labelType: null
-            });
+            segments.unshift({ startTick: 0, endTick: segments[0].startTick, estKey: null, estScaleType: null, rootPc: null });
         }
         if (segments[segments.length - 1].endTick <= songEnd) {
-            segments.push({
-                startTick: segments[segments.length - 1].endTick,
-                endTick: songEnd + 1,
-                estKey: null, estScaleType: null, rootPc: null, labelType: null
-            });
+            segments.push({ startTick: segments[segments.length - 1].endTick, endTick: songEnd + 1, estKey: null, estScaleType: null, rootPc: null });
         }
     }
 
     const chosen = stage3ChooseSignatures(segments, notes, weight);
     const measureTicks = Math.max(1, Number(ticksPerMeasure) || 1920);
+    const quarterTicks = Math.max(1, Number(ticksPerQuarterNote) || measureTicks / 4);
+    const beatTicks = Math.max(1, quarterTicks * 4 / Math.max(1, Number(timeSignatureDenominator) || 4));
     const measureCount = Math.max(1, Math.ceil(songEnd / measureTicks));
-    const measureWidth = 190;
-    const left = 105;
-    const width = Math.max(1000, left + measureCount * measureWidth + 80);
-    const staffTop = 105;
-    const staffGap = 125;
+    const measuresPerSystem = 4;
+    const measureWidth = 220;
+    const left = 26;
+    const signatureX = left + 58;
+    const noteStartX = left + 170;
+    const staffTop = 126;
+    const staffGap = 126;
     const lineGap = 10;
-    const systemHeight = 250;
-    const measuresPerSystem = Math.max(1, Math.floor((width - left - 40) / measureWidth));
+    const systemHeight = 270;
     const systems = Math.ceil(measureCount / measuresPerSystem);
+    const width = noteStartX + measuresPerSystem * measureWidth + 35;
 
     canvas.width = width;
-    canvas.height = Math.max(330, 100 + systems * systemHeight);
+    canvas.height = Math.max(360, staffTop + systems * systemHeight + 35);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = "#111";
     ctx.textAlign = "left";
-    ctx.font = "bold 19px Arial";
-    ctx.fillText("Staff Score — Stage 3", 18, 28);
+    ctx.font = "bold 18px Arial";
+    ctx.fillText("Staff Score — Stage 3", 18, 27);
     ctx.font = "12px Arial";
-    ctx.fillText("Key names follow Stage 2. Key signatures are optimized across the piece using C = Nₐ + W × Nₖ; W = " + weight, 18, 50);
-    ctx.fillText("This first version is a readable notation preview; enharmonic spelling and engraving rules will be refined.", 18, 69);
+    ctx.fillText("Key names: Stage 2  |  Key-signature cost: C = Nₐ + W × Nₖ  |  W = " + weight, 18, 49);
 
-    const sharpNames = ["F","C","G","D","A","E","B"];
-    const flatNames = ["B","E","A","D","G","C","F"];
-    const letterOrder = ["C","D","E","F","G","A","B"];
-    const naturalY = { C:0, D:1, E:2, F:3, G:4, A:5, B:6 };
+    const sharpNames = ["F", "C", "G", "D", "A", "E", "B"];
+    const flatNames = ["B", "E", "A", "D", "G", "C", "F"];
     const accidentalAtBar = new Map();
 
-    function drawKeySignature(sig, x, trebleBaseY, bassBaseY, previousSig = null) {
-        // Key signatures are printed on both staves. When a signature changes,
-        // naturals cancel the old alterations before the new signs are shown.
+    function drawKeySignature(sig, x, trebleY, bassY, previousSig = null) {
         const oldAlt = stage3KeySignatureAlterations(previousSig);
         const newAlt = stage3KeySignatureAlterations(sig);
-        const trebleY = { F:0, C:15, G:-5, D:10, A:25, E:5, B:20 };
-        const bassY   = { A:0, E:15, B:-5, F:10, C:25, G:5, D:20 };
-        const letters = ["F","C","G","D","A","E","B"];
-        ctx.font = "20px serif";
-        let offset = 0;
-        for (const letter of letters) {
-            if (oldAlt[letter] !== newAlt[letter] && oldAlt[letter] !== 0) {
-                ctx.fillText("♮", x + offset * 12, trebleBaseY + trebleY[letter] + 5);
-                ctx.fillText("♮", x + offset * 12, bassBaseY + bassY[letter] + 5);
-                offset++;
-            }
-        }
+        const treblePos = { F: 0, C: 15, G: -5, D: 10, A: 25, E: 5, B: 20 };
+        const bassPos = { A: 0, E: 15, B: -5, F: 10, C: 25, G: 5, D: 20 };
+        const letters = ["F", "C", "G", "D", "A", "E", "B"];
         const order = sig?.type === "flat" ? flatNames : sharpNames;
         const symbol = sig?.type === "flat" ? "♭" : "♯";
         const count = sig ? (sig.type === "natural" ? 0 : sig.count) : 0;
+        let offset = 0;
+        ctx.font = "22px serif";
+        ctx.fillStyle = "#111";
+        for (const letter of letters) {
+            if (oldAlt[letter] !== 0 && oldAlt[letter] !== newAlt[letter]) {
+                ctx.fillText("♮", x + offset * 13, trebleY + treblePos[letter] + 6);
+                ctx.fillText("♮", x + offset * 13, bassY + bassPos[letter] + 6);
+                offset++;
+            }
+        }
         for (let i = 0; i < count; i++) {
             const letter = order[i];
-            ctx.fillText(symbol, x + offset * 12, trebleBaseY + trebleY[letter] + 5);
-            ctx.fillText(symbol, x + offset * 12, bassBaseY + bassY[letter] + 5);
+            ctx.fillText(symbol, x + offset * 13, trebleY + treblePos[letter] + 6);
+            ctx.fillText(symbol, x + offset * 13, bassY + bassPos[letter] + 6);
             offset++;
         }
-        return x + offset * 12 + 8;
+        return x + offset * 13;
+    }
+
+    function noteDurationInfo(note) {
+        const duration = Math.max(1, Number(note.stop) - Number(note.start));
+        const units = [
+            { q: 4, name: "whole", head: "open", flags: 0 },
+            { q: 3, name: "dotted-half", head: "open", flags: 0 },
+            { q: 2, name: "half", head: "open", flags: 0 },
+            { q: 1.5, name: "dotted-quarter", head: "filled", flags: 0 },
+            { q: 1, name: "quarter", head: "filled", flags: 0 },
+            { q: 0.75, name: "dotted-eighth", head: "filled", flags: 1 },
+            { q: 0.5, name: "eighth", head: "filled", flags: 1 },
+            { q: 0.25, name: "sixteenth", head: "filled", flags: 2 },
+            { q: 0.125, name: "thirty-second", head: "filled", flags: 3 }
+        ];
+        const q = duration / quarterTicks;
+        let best = units[0];
+        let bestDiff = Infinity;
+        for (const item of units) {
+            const diff = Math.abs(q - item.q);
+            if (diff < bestDiff) { best = item; bestDiff = diff; }
+        }
+        return { ...best, dotted: best.name.startsWith("dotted"), duration };
+    }
+
+    function drawLedgerLines(x, y, baseY, step, isTreble) {
+        // Staff positions are measured in diatonic half-spaces from the top line.
+        // Staff lines are steps 0, -2, -4, -6, -8; ledger lines continue every two steps.
+        const minStep = -8;
+        let ledgerSteps = [];
+        if (step > 0) {
+            for (let s = 2; s <= step; s += 2) ledgerSteps.push(s);
+        } else if (step < minStep) {
+            for (let s = -10; s >= step; s -= 2) ledgerSteps.push(s);
+        }
+        ctx.strokeStyle = "#111";
+        ctx.lineWidth = 1;
+        for (const s of ledgerSteps) {
+            const ly = baseY - s * (lineGap / 2);
+            ctx.beginPath();
+            ctx.moveTo(x - 10, ly);
+            ctx.lineTo(x + 10, ly);
+            ctx.stroke();
+        }
     }
 
     for (let system = 0; system < systems; system++) {
@@ -17733,70 +17766,66 @@ function showStaffScoreStage3() {
         const yTop = staffTop + system * systemHeight;
         const trebleY = yTop;
         const bassY = yTop + staffGap;
+        const systemStartTick = firstMeasure * measureTicks;
+        const systemEndTick = lastMeasure * measureTicks;
 
-        // Grand staff, clefs, and measure lines.
+        // Grand staff and clefs.
         ctx.strokeStyle = "#222";
         ctx.lineWidth = 1;
-        for (let staff = 0; staff < 2; staff++) {
-            const baseY = staff === 0 ? trebleY : bassY;
+        for (const baseY of [trebleY, bassY]) {
             for (let line = 0; line < 5; line++) {
                 ctx.beginPath();
                 ctx.moveTo(left, baseY + line * lineGap);
-                ctx.lineTo(left + (lastMeasure - firstMeasure) * measureWidth, baseY + line * lineGap);
+                ctx.lineTo(noteStartX + (lastMeasure - firstMeasure) * measureWidth, baseY + line * lineGap);
                 ctx.stroke();
             }
         }
-        ctx.font = "42px serif";
-        ctx.fillText("𝄞", 22, trebleY + 39);
-        ctx.fillText("𝄢", 22, bassY + 39);
+        ctx.font = "43px serif";
+        ctx.fillStyle = "#111";
+        ctx.fillText("𝄞", left + 5, trebleY + 40);
+        ctx.fillText("𝄢", left + 5, bassY + 40);
 
+        const activeAtStart = chosen.find(item => systemStartTick >= item.seg.startTick && systemStartTick < item.seg.endTick) || chosen[0];
+        let systemSignature = activeAtStart?.signature ?? null;
+        drawKeySignature(systemSignature, signatureX, trebleY, bassY, null);
+
+        // Measure bars and labels. The first bar begins after the clefs/key signature.
         for (let m = firstMeasure; m <= lastMeasure; m++) {
-            const x = left + (m - firstMeasure) * measureWidth;
+            const x = noteStartX + (m - firstMeasure) * measureWidth;
             ctx.beginPath();
             ctx.moveTo(x, trebleY);
             ctx.lineTo(x, bassY + 4 * lineGap);
             ctx.stroke();
             if (m < lastMeasure) {
                 ctx.font = "11px Arial";
-                ctx.fillText(String(m + 1), x + 4, trebleY - 12);
+                ctx.fillStyle = "#222";
+                ctx.fillText(String(m + 1), x + 4, trebleY - 8);
             }
         }
 
-        // Key-signature changes and segment key labels.
-        const systemStartTick = firstMeasure * measureTicks;
-        const systemEndTick = lastMeasure * measureTicks;
-        const visibleSegments = chosen.filter(item =>
-            item.seg.startTick < systemEndTick && item.seg.endTick > systemStartTick
-        );
-        // Print the active key signature at the beginning of every system,
-        // even when the key-signature change occurred on the previous system.
-        const activeAtSystemStart = chosen.find(item =>
-            systemStartTick >= item.seg.startTick && systemStartTick < item.seg.endTick
-        ) || chosen[0];
-        let systemSignature = activeAtSystemStart?.signature ?? null;
-        drawKeySignature(systemSignature, left + 7, trebleY, bassY, null);
-
+        // Key names are placed above the staff; key signatures occupy the staff area.
+        const visibleSegments = chosen.filter(item => item.seg.startTick < systemEndTick && item.seg.endTick > systemStartTick);
         for (const item of visibleSegments) {
             const tick = Math.max(item.seg.startTick, systemStartTick);
-            const relativeX = (tick - systemStartTick) / measureTicks * measureWidth;
-            const x = left + relativeX + 7;
-            const y = trebleY - 26;
             const keyText = item.seg.estKey
                 ? item.seg.estKey + (item.seg.estScaleType ? " (" + item.seg.estScaleType + ")" : "")
                 : "Key unresolved";
+            const measureOffset = (tick - systemStartTick) / measureTicks;
+            const labelX = noteStartX + measureOffset * measureWidth + 2;
             ctx.font = "12px Arial";
             ctx.fillStyle = "#333";
-            ctx.fillText(keyText, x, y);
-            if (tick > systemStartTick &&
-                (item.signature?.id ?? "none") !== (systemSignature?.id ?? "none")) {
-                drawKeySignature(item.signature, x, trebleY, bassY, systemSignature);
+            ctx.fillText(keyText, labelX, trebleY - 24);
+
+            if (tick > systemStartTick && (item.signature?.id ?? "none") !== (systemSignature?.id ?? "none")) {
+                const sigX = noteStartX + measureOffset * measureWidth + 4;
+                drawKeySignature(item.signature, sigX, trebleY, bassY, systemSignature);
                 systemSignature = item.signature;
             }
         }
 
-        // Draw notes. Pitches are assigned to treble/bass by register.
+        const rendered = [];
         const accidentalAtBar = new Map();
-        let lastSignatureId = activeAtSystemStart?.signature?.id ?? "none";
+        let lastSignatureId = activeAtStart?.signature?.id ?? "none";
         for (const note of notes) {
             const tick = Number(note.start) || 0;
             const measure = Math.floor(tick / measureTicks);
@@ -17807,49 +17836,128 @@ function showStaffScoreStage3() {
                 accidentalAtBar.clear();
                 lastSignatureId = signatureId;
             }
-            const barNumber = Math.floor(tick / measureTicks);
-            const x = left + (measure - firstMeasure) * measureWidth +
-                ((tick % measureTicks) / measureTicks) * measureWidth + 22;
+
             const midi = Number(note.midi);
             const spelling = stage3SpellingForMidi(midi, item?.seg);
             const isTreble = midi >= 60;
             const baseY = isTreble ? trebleY : bassY;
-            const referenceMidi = isTreble ? 77 : 50; // F5 / D3 reference position
-            const refStep = isTreble ? 5 * 7 + 3 : 3 * 7 + 1;
-            const diatonicStep = spelling.staffStep - refStep;
-            const yy = baseY + 4 * lineGap - diatonicStep * (lineGap / 2);
+            const referenceStep = isTreble
+                ? (5 * 7 + 3)  // F5 is the top line of the treble staff.
+                : (3 * 7 + 5); // A3 is the top line of the bass staff.
+            const step = spelling.staffStep - referenceStep;
+            const yy = baseY - step * (lineGap / 2);
+            const measureX = noteStartX + (measure - firstMeasure) * measureWidth;
+            const x = measureX + ((tick % measureTicks) / measureTicks) * measureWidth;
+            const sig = item?.signature;
+            const keyAlt = stage3KeySignatureAlterations(sig)[spelling.letter];
+            const accidentalKey = Math.floor(tick / measureTicks) + ":" + spelling.letter + ":" + spelling.octave;
+            const activeAlteration = accidentalAtBar.has(accidentalKey) ? accidentalAtBar.get(accidentalKey) : keyAlt;
+            const accidental = spelling.alteration !== activeAlteration;
+            accidentalAtBar.set(accidentalKey, spelling.alteration);
+            rendered.push({ note, x, y: yy, step, baseY, isTreble, spelling, accidental, info: noteDurationInfo(note) });
+        }
+
+        // Draw noteheads, ledger lines, accidentals, stems, and flags.
+        for (const item of rendered) {
+            const { x, y, step, baseY, spelling, accidental, info } = item;
+            drawLedgerLines(x, y, baseY, step, item.isTreble);
+            if (accidental) {
+                ctx.font = "18px serif";
+                ctx.fillStyle = "#111";
+                const symbol = spelling.alteration < 0 ? "♭" : spelling.alteration > 0 ? "♯" : "♮";
+                ctx.fillText(symbol, x - 19, y + 6);
+            }
             ctx.save();
-            ctx.translate(x, yy);
+            ctx.translate(x, y);
             ctx.rotate(-0.28);
             ctx.beginPath();
             ctx.ellipse(0, 0, 6.5, 4.7, 0, 0, Math.PI * 2);
             ctx.fillStyle = "#111";
-            ctx.fill();
-            ctx.restore();
-
-            const sig = item?.signature;
-            const keyAlt = stage3KeySignatureAlterations(sig)[spelling.letter];
-            const accidentalKey = barNumber + ":" + spelling.letter + ":" + spelling.octave;
-            const activeAlteration = accidentalAtBar.has(accidentalKey)
-                ? accidentalAtBar.get(accidentalKey)
-                : keyAlt;
-            if (spelling.alteration !== activeAlteration) {
-                ctx.font = "17px serif";
-                const symbol = spelling.alteration < 0 ? "♭" :
-                    spelling.alteration > 0 ? "♯" : "♮";
-                ctx.fillText(symbol, x - 17, yy + 5);
+            if (info.head === "open") {
+                ctx.lineWidth = 1.5;
+                ctx.strokeStyle = "#111";
+                ctx.stroke();
+            } else {
+                ctx.fill();
             }
-            accidentalAtBar.set(accidentalKey, spelling.alteration);
-            ctx.beginPath();
-            ctx.moveTo(x + 6, yy);
-            ctx.lineTo(x + 6, yy - 30);
+            ctx.restore();
+            if (info.name !== "whole") {
+                const stemUp = y > baseY + 20;
+                const stemX = x + (stemUp ? 5.5 : -5.5);
+                const stemEndY = y + (stemUp ? -30 : 30);
+                ctx.beginPath();
+                ctx.moveTo(stemX, y);
+                ctx.lineTo(stemX, stemEndY);
+                ctx.strokeStyle = "#111";
+                ctx.lineWidth = 1.2;
+                ctx.stroke();
+                item.stemX = stemX;
+                item.stemEndY = stemEndY;
+                item.stemUp = stemUp;
+                item.beamable = info.flags > 0;
+            }
+            if (info.dotted) {
+                ctx.beginPath();
+                ctx.arc(x + 11, y - 1, 1.8, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        // Beam adjacent eighth/sixteenth notes in the same beat and staff.
+        const beamGroups = new Map();
+        for (const item of rendered) {
+            if (!item.beamable) continue;
+            const tick = Number(item.note.start) || 0;
+            const key = Math.floor(tick / beatTicks) + ":" + (item.isTreble ? "T" : "B") + ":" + (item.stemUp ? "U" : "D");
+            if (!beamGroups.has(key)) beamGroups.set(key, []);
+            beamGroups.get(key).push(item);
+        }
+        for (const group of beamGroups.values()) {
+            group.sort((a, b) => a.x - b.x);
+            if (group.length < 2) {
+                const item = group[0];
+                const flags = item.info.flags;
+                const direction = item.stemUp ? 1 : -1;
+                for (let f = 0; f < flags; f++) {
+                    const y0 = item.stemEndY + direction * f * 7;
+                    ctx.beginPath();
+                    ctx.moveTo(item.stemX, y0);
+                    ctx.quadraticCurveTo(
+                        item.stemX + (item.stemUp ? 11 : -11), y0 + direction * 4,
+                        item.stemX + (item.stemUp ? 8 : -8), y0 + direction * 13
+                    );
+                    ctx.strokeStyle = "#111";
+                    ctx.lineWidth = 1.5;
+                    ctx.stroke();
+                }
+                continue;
+            }
+            const first = group[0];
+            const last = group[group.length - 1];
+            const y1 = first.stemEndY;
+            const y2 = last.stemEndY;
+            const direction = first.stemUp ? 1 : -1;
             ctx.strokeStyle = "#111";
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(first.stemX, y1);
+            ctx.lineTo(last.stemX, y2);
             ctx.stroke();
+            // Add a second beam for sixteenth notes.
+            if (group.some(item => item.info.flags >= 2)) {
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.moveTo(first.stemX, y1 + direction * 6);
+                ctx.lineTo(last.stemX, y2 + direction * 6);
+                ctx.stroke();
+            }
+            ctx.lineWidth = 1;
         }
     }
 
     $("htmlArea").style.height = canvas.height + "px";
 }
+
 
 const VIEW = {
     SCORE: 0,
