@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp79
+demp335
 </title>
 <style>
 
@@ -116,6 +116,7 @@ demp79
 
 #mainPage{
     position:relative;
+    overflow:auto;
 }
 
 .fingerTable input {
@@ -402,7 +403,11 @@ demp79
 	<option value="3"> Track/Channel </option>
 	<option value="4"> Shape Beat </option>
 	<option value="5"> Shape Measure </option>
+	<option value="8"> Staff Score (Stage 3) </option>
 	</select>
+<br>
+<label style="font-size:70%">Key-signature change weight (W)</label>
+<input type="number" id="stage3KeyChangeWeight" value="3" min="0" step="any" style="width:55px">
 <br><br>
 
 <input type="button"
@@ -1814,12 +1819,6 @@ function updateFingerUi(){
     const fg6 = document.querySelector('[name="fg6"]');
     const fg7 = document.querySelector('[name="fg7"]');
 
-    console.log("workingFinger =", workingFinger);
-console.log(
-    "connectionRangeSize =",
-    workingFinger?.connectionRangeSize
-);
-
     fg4.value = workingFinger.connectionRangeSize.fg4n;
     fg5.value = workingFinger.evaluationRangeSize.fg5n;
     fg6.value = workingFinger.variabilityRangeSize.fg6n;
@@ -2364,6 +2363,7 @@ let currentHand = HANDS.BOTH;
 let parsedData ="";
 
 let midiData;
+let midiKeySignatureDisplay = 'No key-signature event (no sharps or flats: C major / A minor)';
 
 let vmn0=0;
 let ticksPerQuarterNote=0;
@@ -2501,7 +2501,6 @@ let f110=[];
 let f111=[];
 let rst=0;
 let ticksPerMeasure = 1920;
-let measureOffsetTicks = 0;
 let pedalData = [];
 let pedalState = false;
 let enablePlaybackSound = true;
@@ -2539,6 +2538,7 @@ let motifGroups = [];
 let estimatedKey = null;
 let estimatedLabelType = "sharp";
 let estimatedMeasureKeys = [];
+let estimatedKeySegments = [];
 
 //========================================
 // Initialize
@@ -2911,10 +2911,49 @@ const TRACK = Object.freeze({
     RECORD: 3
 });
 
+function getMidiKeySignatureDisplay(midiBytes) {
+    // Read the MIDI Key Signature meta-event directly from the original bytes.
+    // FF 59 02 is followed by signed sf (-7..+7) and mi (0=major, 1=minor).
+    const signatureBySf = {
+        '-7': '7 flats (Cb major / Ab minor)',
+        '-6': '6 flats (Gb major / Eb minor)',
+        '-5': '5 flats (Db major / Bb minor)',
+        '-4': '4 flats (Ab major / F minor)',
+        '-3': '3 flats (Eb major / C minor)',
+        '-2': '2 flats (Bb major / G minor)',
+        '-1': '1 flat (F major / D minor)',
+        '0': 'No sharps or flats (C major / A minor)',
+        '1': '1 sharp (G major / E minor)',
+        '2': '2 sharps (D major / B minor)',
+        '3': '3 sharps (A major / F-sharp minor)',
+        '4': '4 sharps (E major / C-sharp minor)',
+        '5': '5 sharps (B major / G-sharp minor)',
+        '6': '6 sharps (F-sharp major / D-sharp minor)',
+        '7': '7 sharps (C-sharp major / A-sharp minor)'
+    };
+
+    const bytes = midiBytes instanceof Uint8Array
+        ? midiBytes
+        : new Uint8Array(midiBytes || []);
+
+    for (let i = 0; i + 4 < bytes.length; i++) {
+        if (bytes[i] !== 0xFF || bytes[i + 1] !== 0x59 || bytes[i + 2] !== 0x02) {
+            continue;
+        }
+        let sf = bytes[i + 3];
+        if (sf > 127) sf -= 256;
+        if (sf < -7 || sf > 7) continue;
+        return signatureBySf[String(sf)] || 'Unrecognized key signature';
+    }
+
+    return 'No key-signature event (no sharps or flats: C major / A minor)';
+}
+
 function initializeScoreSystem(){
 
 	rawMidi =
 		parseMidi(midiData);
+    midiKeySignatureDisplay = getMidiKeySignatureDisplay(midiData);
 
 	const scoreAll = createScoreDataFromTracks(rawMidi);
 
@@ -2943,12 +2982,6 @@ function initializeScoreSystem(){
 		beatsPerMeasure,
 		timeSignatureDenominator
 	);
-
-    measureOffsetTicks = detectOpeningMeasureOffset(
-        scoreMain,
-        songLengthTicks,
-        ticksPerMeasure
-    );
 
 	hands = splitHands(scoreMain);
 
@@ -3008,59 +3041,6 @@ function calcTicksPerMeasure(
            4 *
            beatsPerMeasure /
            timeSignatureDenominator;
-}
-
-// Detect a short opening measure only when the MIDI timing provides
-// consistent evidence: the song ends on a regular bar boundary after
-// an offset, the first notes begin at tick 0, a note ends at the offset,
-// and another note begins exactly there. Otherwise keep standard bars.
-function detectOpeningMeasureOffset(notes, totalTicks, barTicks) {
-    if (!notes.length || !barTicks || totalTicks <= 0) return 0;
-
-    const offset = totalTicks % barTicks;
-    if (offset <= 0 || offset >= barTicks) return 0;
-
-    let firstStart = Infinity;
-    let lastStop = 0;
-    let notesBeforeOffset = 0;
-    let endsAtOffset = false;
-    let startsAtOffset = false;
-
-    for (const note of notes) {
-        if (note.start < firstStart) firstStart = note.start;
-        if (note.stop > lastStop) lastStop = note.stop;
-        if (note.start < offset) notesBeforeOffset++;
-        if (note.stop === offset) endsAtOffset = true;
-        if (note.start === offset) startsAtOffset = true;
-    }
-
-    // Conservative fallback: do not infer a pickup from duration alone.
-    if (firstStart !== 0 || notesBeforeOffset < 2 ||
-        !endsAtOffset || !startsAtOffset || lastStop !== totalTicks) {
-        return 0;
-    }
-
-    return offset;
-}
-
-function getMeasureIndex(tick) {
-    if (!measureOffsetTicks) {
-        return Math.floor(tick / ticksPerMeasure);
-    }
-    if (tick < measureOffsetTicks) return 0;
-    return 1 + Math.floor((tick - measureOffsetTicks) / ticksPerMeasure);
-}
-
-function getMeasurePosition(tick) {
-    if (!measureOffsetTicks) return tick / ticksPerMeasure;
-    if (tick < measureOffsetTicks) return tick / ticksPerMeasure;
-    return 1 + (tick - measureOffsetTicks) / ticksPerMeasure;
-}
-
-function getMeasureStartTick(measureNumber) {
-    if (measureNumber <= 1) return 0;
-    if (!measureOffsetTicks) return (measureNumber - 1) * ticksPerMeasure;
-    return measureOffsetTicks + (measureNumber - 2) * ticksPerMeasure;
 }
 
 
@@ -4084,7 +4064,7 @@ function loopPlayback(){
         return;
     }
 
-    setVal("x_targetMeasure", getMeasureIndex(tick) + 1);
+    setVal("x_targetMeasure", Math.floor(tick / ticksPerMeasure) + 1);
 
     renderPlayBack(tick);
 
@@ -4225,7 +4205,13 @@ function midiToFreq(midi){
 //
 // Drawing Pianoroll
 //
+
 function getAutoLabelType(keyName) {
+
+    if (typeof keyName !== "string") return "sharp";
+
+    // Remove minor scale type suffix: (N), (H), or (M)
+    const baseKeyName = keyName.replace(/\([NHM]\)$/, "");
 
     const flatKeys = [
         "FM",
@@ -4263,22 +4249,21 @@ function getAutoLabelType(keyName) {
         "A#m"
     ];
 
-    if (flatKeys.includes(keyName)) return "flat";
+    if (flatKeys.includes(baseKeyName)) return "flat";
 
-    if (sharpKeys.includes(keyName)) return "sharp";
+    if (sharpKeys.includes(baseKeyName)) return "sharp";
 
-    // C major / A minor など
+    // Default
     return "sharp";
 }
 
-
 function getMelodicMinorLabel(
     midi,
-    measureIndex,
+    estimatedSegment,
     sharpNames,
     flatNames
 ) {
-    const info = estimatedMeasureKeys[measureIndex];
+    const info = estimatedSegment;
 
     if (
         !info ||
@@ -4302,21 +4287,31 @@ function getMelodicMinorLabel(
     return null;
 }
 
+function getLabel(midi, n_id, songId, startTick){
 
-function getLabel(midi, n_id, songId, measureIndex){
+    const measureIndex = Math.floor(startTick / ticksPerMeasure);
 
-    const labelType =
-        estimatedMeasureLabelTypes[measureIndex]
-        ?? estimatedLabelType;
+    const estimatedSegment = estimatedKeySegments.find(segment =>
+        startTick >= segment.startTick &&
+        startTick < segment.endTick
+    );
 
-    let nl = "";
+    const estimatedKey = estimatedSegment?.estKey;
+
+if (measureIndex === 20) {
+    console.log("Key label check:", estimatedKey, getAutoLabelType(estimatedKey));
+}
+
+    const labelType = estimatedSegment?.labelType ??
+        (estimatedKey ? getAutoLabelType(estimatedKey) : "sharp");
+        let nl = "";
 
     if (practiceSettings.noteTextType === 0){
         nl = "";
     } else if (practiceSettings.noteTextType === 1) {
     const specialLabel = getMelodicMinorLabel(
         midi,
-        measureIndex,
+        estimatedSegment,
         drms1,
         drmf1
     );
@@ -4329,33 +4324,26 @@ function getLabel(midi, n_id, songId, measureIndex){
 } else if (practiceSettings.noteTextType === 2) {
     const specialLabel = getMelodicMinorLabel(
         midi,
-        measureIndex,
+        estimatedSegment,
         engs1,
         engf1
     );
-
     nl = specialLabel ??
         (labelType === "flat"
             ? engf1[midi % 12]
             : engs1[midi % 12]);
 
     }else if (practiceSettings.noteTextType === 3){
-        nl = engs1[midi % 12];
-
-    }else if (practiceSettings.noteTextType === 4){
-        nl = engf1[midi % 12];
-
-    }else if (practiceSettings.noteTextType === 5){
         nl = (midi % 12).toString(12);
 
-    }else if (practiceSettings.noteTextType === 6){
+    }else if (practiceSettings.noteTextType === 4){
         nl = Math.floor((midi - 12) / 12)
            + (midi % 12).toString(12);
 
-    }else if (practiceSettings.noteTextType === 7){
+    }else if (practiceSettings.noteTextType === 5){
         nl = midi;
 
-    }else if (practiceSettings.noteTextType === 8){
+    }else if (practiceSettings.noteTextType === 6){
         nl = n_id;
 
     }else if (practiceSettings.noteTextType === 11){
@@ -4412,11 +4400,11 @@ function getLabelReverse(midi, n_id){
 }
 
 function getVisibleLength(start, stop, tick){
-    const startPosition = getMeasurePosition(start);
-    const stopPosition = getMeasurePosition(stop);
-    const tickPosition = getMeasurePosition(tick);
-    const visibleEnd = tickPosition + measuresPerScreen * 3 / 4;
-    return Math.max(0, Math.min(stopPosition, visibleEnd) - startPosition);
+    return (
+        stop >= tick + measuresPerScreen*ticksPerMeasure*3/4
+        ? (tick + measuresPerScreen*ticksPerMeasure*3/4 - start)/ticksPerMeasure
+        : (stop - start)/ticksPerMeasure
+    );
 }
 
 function getViewInfo(){
@@ -9179,7 +9167,7 @@ function lineScore(tick){
 	szk = szx-2*mx;
 	ctx.lineWidth=1;
 	let scoreViewData;
-	
+	let handColorText = workingColor.text[1];
 	const view = getViewInfo();
 
 	for(let l=0;l<Number(view.kn);l++){
@@ -9207,11 +9195,9 @@ function lineScore(tick){
 	}
 
 	if (tick<songLengthTicks){
-        const tickPosition = getMeasurePosition(tick);
-        const tickY = 2*my + (tickPosition % measuresPerScreen) * szy / measuresPerScreen;
 		ctx.beginPath();
-		ctx.moveTo(0, tickY);
-		ctx.lineTo(szx, tickY);
+		ctx.moveTo(0,2*my+tick%(measuresPerScreen*ticksPerMeasure)*szy/(measuresPerScreen*ticksPerMeasure));
+		ctx.lineTo(szx,2*my+tick%(measuresPerScreen*ticksPerMeasure)*szy/(measuresPerScreen*ticksPerMeasure));
 		ctx.strokeStyle=workingColor.line[5];
 		ctx.stroke();
 	} else {
@@ -9225,21 +9211,11 @@ function lineScore(tick){
 	ctx.stroke();
 
 	for(let m=0;m<songLengthTicks;m=m+ticksPerQuarterNote/timeSignatureDenominator*4){
-        const measurePosition = getMeasurePosition(m);
-        const tickPosition = getMeasurePosition(tick);
-        const inVisibleRange = measurePosition >= tickPosition &&
-            measurePosition < tickPosition + measuresPerScreen;
-        const isMeasureLine = m === 0 ||
-            (m >= measureOffsetTicks &&
-             (m - measureOffsetTicks) % ticksPerMeasure === 0);
-		if(isMeasureLine && inVisibleRange){
-            const vmn0 = measureOffsetTicks > 0
-                ? getMeasureIndex(m)
-                : getMeasureIndex(m) + 1;
-            const lineY = 2*my + (measurePosition % measuresPerScreen) * szy / measuresPerScreen;
+		if(m%(ticksPerMeasure)===0 && m>=tick && m<(tick+measuresPerScreen*ticksPerMeasure)){
+			let vmn0=m/ticksPerMeasure+1;
 			ctx.beginPath();
-			ctx.moveTo(0,lineY);
-			ctx.lineTo(mx+szk,lineY);
+			ctx.moveTo(0,2*my+m%(measuresPerScreen*ticksPerMeasure)*szy/(measuresPerScreen*ticksPerMeasure));
+			ctx.lineTo(mx+szk,2*my+m%(measuresPerScreen*ticksPerMeasure)*szy/(measuresPerScreen*ticksPerMeasure));
 			ctx.strokeStyle=workingColor.line[3];
 			ctx.stroke();
 			if(vmn0 === highlightMeasure){
@@ -9249,15 +9225,12 @@ function lineScore(tick){
 				ctx.fillStyle = workingColor.text[0];
 				ctx.font = "25px Arial";
 			}
-            ctx.textAlign = "left";
-            if (vmn0 > 0) {
-                ctx.fillText(vmn0,0,2*my+25+m%(measuresPerScreen*ticksPerMeasure)*szy/(measuresPerScreen*ticksPerMeasure));
-            }
+			ctx.textAlign = "left";
+			ctx.fillText(vmn0,0,2*my+25+m%(measuresPerScreen*ticksPerMeasure)*szy/(measuresPerScreen*ticksPerMeasure));
 		}else if(m%(ticksPerQuarterNote/timeSignatureDenominator*4)===0 && m>=tick && m<(tick+measuresPerScreen*ticksPerMeasure)){
 			ctx.beginPath();
-            const beatY = 2*my + (measurePosition % measuresPerScreen) * szy / measuresPerScreen;
-			ctx.moveTo(mx,beatY);
-			ctx.lineTo(mx+szk,beatY);
+			ctx.moveTo(mx,2*my+m%(measuresPerScreen*ticksPerMeasure)*szy/(measuresPerScreen*ticksPerMeasure));
+			ctx.lineTo(mx+szk,2*my+m%(measuresPerScreen*ticksPerMeasure)*szy/(measuresPerScreen*ticksPerMeasure));
 			ctx.strokeStyle=workingColor.line[4];
 			ctx.stroke();
 			}
@@ -9270,8 +9243,8 @@ function lineScore(tick){
 		let track = view.scoreViewData[i].track;
 		let channel = view.scoreViewData[i].channel;
 		let n_id = view.scoreViewData[i].n_id;
-        const dt = getMeasurePosition(start) - getMeasurePosition(tick);
-        const dp = getMeasurePosition(stop) - getMeasurePosition(tick);
+		const dt = (start-tick)/ticksPerMeasure;
+		const dp = (stop-tick)/ticksPerMeasure;
 		const gt = getVisibleLength(
 			start,
 			stop,
@@ -9282,29 +9255,32 @@ function lineScore(tick){
 			workingColor.hand[
 				HAND_COLOR.SCORE_NOT_ASSIGNED
 			];
+        handColorText = workingColor.text[1];
 
-		if(track == practiceSettings.handsTrackChannel.right.track
-		 && channel == practiceSettings.handsTrackChannel.right.channel){
-			handColor =
-				workingColor.hand[
-					HAND_COLOR.SCORE_RIGHT
-				];
-			handColorText =
-				workingColor.hand[
-					HAND_COLOR.SCORE_RIGHT_TEXT
-				];
-		}
-		else if(track == practiceSettings.handsTrackChannel.left.track
-		 && channel == practiceSettings.handsTrackChannel.left.channel){
-			handColorText =
-				workingColor.hand[
-					HAND_COLOR.SCORE_LEFT_TEXT
-				];
-		}
+        if (
+            track == practiceSettings.handsTrackChannel.right.track &&
+            channel == practiceSettings.handsTrackChannel.right.channel
+        ) {
+            handColor =
+                workingColor.hand[HAND_COLOR.SCORE_RIGHT];
+
+            handColorText =
+                workingColor.hand[HAND_COLOR.SCORE_RIGHT_TEXT];
+        }
+        else if (
+            track == practiceSettings.handsTrackChannel.left.track &&
+            channel == practiceSettings.handsTrackChannel.left.channel
+        ) {
+            handColor =
+                workingColor.hand[HAND_COLOR.SCORE_LEFT];
+
+            handColorText =
+                workingColor.hand[HAND_COLOR.SCORE_LEFT_TEXT];
+        }
 		if (dp >=0 && dt < measuresPerScreen*3/4){
 			const x0 = (midi-view.midi_min)*view.kw+mx;
 			const x1 = (midi-view.midi_min+0.5)*view.kw+mx;
-            const y = 2*my + (getMeasurePosition(start) % measuresPerScreen) * szy / measuresPerScreen;
+			const y = 2*my+start%(measuresPerScreen*ticksPerMeasure)*szy/(measuresPerScreen*ticksPerMeasure);
 			if (!isFinite(x0) || !isFinite(y) || !isFinite(gt)){
 					continue;
 				}
@@ -9416,8 +9392,8 @@ function lineScore(tick){
 			}
 		}
 
-        const measureIndex = getMeasureIndex(start);
-        const nl = getLabel(midi, n_id, songId, measureIndex);
+            const nl = getLabel(midi, n_id, songId, start);
+
                 if (nl !== ""){
 //				ctx.fillStyle=workingColor.text[1];
 				ctx.fillStyle=handColorText;
@@ -9970,7 +9946,9 @@ function createPedalGraphData(){
 		data.push({
 			cc: p.cc,			
 			measure:
-				getMeasureIndex(p.start) + 1,
+				Math.floor(
+					p.start / ticksPerMeasure
+				) + 1,
 			tick: p.start,
 			pedalValue: p.value
 		});
@@ -10028,10 +10006,14 @@ function updateAnalysisData(){
         );
 
 	firstMeasure =
-		getMeasureIndex(firstTick) + 1;
+		Math.floor(
+			firstTick / ticksPerMeasure
+		) + 1;
 
 	lastMeasure =
-		getMeasureIndex(lastTick) + 1;
+		Math.floor(
+			lastTick / ticksPerMeasure
+		) + 1;
 
 }
 
@@ -10367,7 +10349,9 @@ function drawPedalGraph(
 			cc: p.cc,
 
 			measure:
-				getMeasureIndex(p.start) + 1,
+				Math.floor(
+					p.start / ticksPerMeasure
+				) + 1,
 
 			tick: p.start,
 
@@ -10409,7 +10393,10 @@ function drawPedalGraph(
 
 	ctx.fillStyle = "black";
 
-	const totalMeasures = getMeasureIndex(maxTick) + 1;
+	const totalMeasures =
+		Math.ceil(
+			maxTick / ticksPerMeasure
+		);
 
 	for(
 		let m = 1;
@@ -10417,7 +10404,8 @@ function drawPedalGraph(
 		m++
 	){
 
-		const tick = getMeasureStartTick(m);
+		const tick =
+			(m - 1) * ticksPerMeasure;
 
 		const x =
 			mx +
@@ -11566,77 +11554,77 @@ function getDurationTimeString(ms){
 //
 
 function updateMeasurePosition(){
-    const targetMeasure = num("x_targetMeasure");
-    highlightMeasure = targetMeasure;
-    pauseTick = getMeasureStartTick(targetMeasure);
-    showSelectedView();
+	const targetMeasure = num("x_targetMeasure");
+	
+	highlightMeasure = targetMeasure;
+
+	pauseTick =
+		(targetMeasure - 1)
+		* ticksPerMeasure;
+
+	showSelectedView();
 }
 
 function goToFirstMeasure(){
-    audioContext.resume();
+	audioContext.resume();
     pauseTick = 0;
-    setVal("x_targetMeasure", 1);
+	setVal("x_targetMeasure", 1);
     showSelectedView();
 }
 
 function goToLastMeasure(){
-    const lastMeasure = Math.max(1, getMeasureIndex(Math.max(0, songLengthTicks - 1)) + 1);
-    pauseTick = getMeasureStartTick(lastMeasure);
-    setVal("x_targetMeasure", lastMeasure);
+    pauseTick=Math.floor(songLengthTicks/ticksPerMeasure-1)*ticksPerMeasure;
+	setVal("x_targetMeasure", Math.floor(pauseTick/ticksPerMeasure)+1);
     showSelectedView();
 }
 
 function goBackOneMeasure(){
-    const targetMeasure = num("x_targetMeasure");
-    if (targetMeasure > 1) {
-        pauseTick = getMeasureStartTick(targetMeasure - 1);
-        playbackOffsetTime = audioContext.currentTime - (pauseTick / ticksPerSecond);
-        nextIndex = -1;
-        prevTick = pauseTick;
-        setVal("x_targetMeasure", targetMeasure - 1);
-    } else {
-        goToFirstMeasure();
+    if((num("x_targetMeasure")-1)*ticksPerMeasure>0){
+        pauseTick=(num("x_targetMeasure")-2)*ticksPerMeasure;
+		playbackOffsetTime = audioContext.currentTime - (pauseTick / ticksPerSecond);
+		nextIndex = -1;
+		prevTick = pauseTick;
+		setVal("x_targetMeasure", Math.floor(pauseTick/ticksPerMeasure)+1);
+    }else{
+        goToFirstMeasure();	
     }
     showSelectedView();
 }
 
 function goBackOnePage(){
-    const targetMeasure = num("x_targetMeasure");
-    const nextMeasure = Math.max(1, targetMeasure - measuresPerScreen);
-    pauseTick = getMeasureStartTick(nextMeasure);
-    playbackOffsetTime = audioContext.currentTime - (pauseTick / ticksPerSecond);
-    nextIndex = -1;
-    prevTick = pauseTick;
-    setVal("x_targetMeasure", nextMeasure);
-    showSelectedView();
-}
-
-function goForwardOneMeasure(){
-    const targetMeasure = num("x_targetMeasure");
-    const nextMeasure = targetMeasure + 1;
-    const nextTick = getMeasureStartTick(nextMeasure);
-    if (nextTick < songLengthTicks) {
-        pauseTick = nextTick;
-        playbackOffsetTime = audioContext.currentTime - (pauseTick / ticksPerSecond);
-        nextIndex = -1;
-        prevTick = pauseTick;
-        setVal("x_targetMeasure", nextMeasure);
+    if((num("x_targetMeasure")-1-measuresPerScreen)*ticksPerMeasure>0){
+        pauseTick=(num("x_targetMeasure")-1-measuresPerScreen)*ticksPerMeasure;
+		playbackOffsetTime = audioContext.currentTime - (pauseTick / ticksPerSecond);
+		nextIndex = -1;
+		prevTick = pauseTick;
+		setVal("x_targetMeasure", Math.floor(pauseTick/ticksPerMeasure)+1);
+    }else{
+        goToFirstMeasure();	
     }
     showSelectedView();
 }
 
+function goForwardOneMeasure(){
+    if(num("x_targetMeasure")*ticksPerMeasure<songLengthTicks){
+        pauseTick=num("x_targetMeasure")*ticksPerMeasure;
+		playbackOffsetTime = audioContext.currentTime - (pauseTick / ticksPerSecond);
+		nextIndex = -1;
+		prevTick = pauseTick;
+		setVal("x_targetMeasure", Math.floor(pauseTick/ticksPerMeasure)+1);
+     }
+    showSelectedView();
+}
+
+
 function goForwardOnePage(){
-    const targetMeasure = num("x_targetMeasure");
-    const nextMeasure = targetMeasure + measuresPerScreen;
-    const nextTick = getMeasureStartTick(nextMeasure);
-    if (nextTick < songLengthTicks) {
-        pauseTick = nextTick;
-        playbackOffsetTime = audioContext.currentTime - (pauseTick / ticksPerSecond);
-        nextIndex = -1;
-        prevTick = pauseTick;
-        setVal("x_targetMeasure", nextMeasure);
-    } else {
-        goToLastMeasure();
+    if((num("x_targetMeasure")-1+measuresPerScreen)*ticksPerMeasure<songLengthTicks){
+        pauseTick=(num("x_targetMeasure")-1+measuresPerScreen)*ticksPerMeasure;
+		playbackOffsetTime = audioContext.currentTime - (pauseTick / ticksPerSecond);
+		nextIndex = -1;
+		prevTick = pauseTick;
+		setVal("x_targetMeasure", Math.floor(pauseTick/ticksPerMeasure)+1);
+    }else{
+        goToLastMeasure();	
     }
     showSelectedView();
 }
@@ -12278,10 +12266,12 @@ function trackChannelInfo_bk(){
 		const y =
 			30*(i+1)+50;
 
-		let handColor =
-			workingColor.hand[
-				HAND_COLOR.SCORE_NOT_ASSIGNED
-			];
+        let handColor =
+            workingColor.hand[
+                HAND_COLOR.SCORE_NOT_ASSIGNED
+            ];
+
+        let handColorText = workingColor.text[1];
 		let handName = HANDS_LABEL[HANDS.OTHER];;
 
 		if(row.track == practiceSettings.handsTrackChannel.right.track && 
@@ -12356,14 +12346,2448 @@ function trackChannelInfo_bk(){
 	});
 }
 
+
 function showKeyEstimation() {
     practiceSettings.viewSelect = 1;
     showSelectedView();
 }
 
-let estimatedMeasureLabelTypes = [];
+function buildStage12ScaleCandidates() {
+    const definitions = [
+        { mode: "major", type: "M", intervals: [0, 2, 4, 5, 7, 9, 11] },
+        { mode: "minor", type: "N", intervals: [0, 2, 3, 5, 7, 8, 10] },
+        { mode: "minor", type: "H", intervals: [0, 2, 3, 5, 7, 8, 11] },
+        { mode: "minor", type: "M", intervals: [0, 2, 3, 5, 7, 9, 11] }
+    ];
 
-function keyEstimation(){
+    const candidates = [];
+
+    for (const definition of definitions) {
+        for (let root = 0; root < 12; root++) {
+            const pitchClasses = definition.intervals
+                .map(interval => (root + interval) % 12)
+                .sort((a, b) => a - b);
+
+            candidates.push({
+                root,
+                mode: definition.mode,
+                type: definition.type,
+                pitchClasses,
+                pitchClassSet: new Set(pitchClasses),
+                signature: pitchClasses.join(",")
+            });
+        }
+    }
+
+    return candidates;
+}
+
+function stage12KeyName(root, mode) {
+    const flatRoots = [1, 3, 6, 8, 10];
+    const rootName = mode === "minor"
+        ? engMnr1[root]
+        : (flatRoots.includes(root) ? engf1[root] : engs1[root]);
+
+    return mode === "minor" ? rootName + "m" : rootName + "M";
+}
+
+
+function stage12BuildSegments() {
+    const allCandidates = buildStage12ScaleCandidates();
+    const notesByTick = new Map();
+
+    // Stage 1 debug logging
+    const STAGE12_DEBUG = true;
+
+    const stage12NoteNames = [
+        "C", "C#", "D", "D#", "E", "F",
+        "F#", "G", "G#", "A", "A#", "B"
+    ];
+
+    function stage12FormatCandidates(candidates) {
+        return candidates.map(c => {
+            const root = stage12NoteNames[c.root];
+            const mode = c.mode === "major" ? "Major" : "Minor";
+            return `${root}${mode}${c.type ? "(" + c.type + ")" : ""}`;
+        });
+    }
+
+    function stage12FormatGroup(group) {
+        return {
+            tick: group.tick,
+            notes: group.notes.map(note => ({
+                midi: Number(note.midi),
+                pitch: stage12NoteNames[getPitchClass(note)],
+                track: note.track,
+                channel: note.channel
+            })),
+            pitchClasses: group.pitchClasses.map(
+                pc => stage12NoteNames[pc]
+            )
+        };
+    }
+
+    function isRelativeKeyPair(candidates) {
+        if (candidates.length !== 2) return false;
+
+        const [a, b] = candidates;
+
+        if (a.mode === b.mode) return false;
+
+        const major = a.mode === "major" ? a : b;
+        const minor = a.mode === "minor" ? a : b;
+
+        return (
+            minor.root === (major.root + 9) % 12
+        );
+    }
+
+    function groupFitsCandidate(candidate, group) {
+        return group.pitchClasses.every(pitchClass =>
+            candidate.pitchClassSet.has(pitchClass)
+        );
+    }
+
+    function getPitchClass(note) {
+        return ((Number(note.midi) % 12) + 12) % 12;
+    }
+
+    function isMelodicMinorDescendingException(candidate, group, groups, index) {
+        if (
+            candidate.mode !== "minor" ||
+            candidate.type !== "M"
+        ) {
+            return false;
+        }
+
+        // Lowered 6th and 7th degrees of melodic minor.
+        const targetPcs = [
+            (candidate.root + 8) % 12,
+            (candidate.root + 10) % 12
+        ];
+
+        const hasOtherOutOfScaleNote = group.pitchClasses.some(
+            pc =>
+                !candidate.pitchClassSet.has(pc) &&
+                !targetPcs.includes(pc)
+            );
+
+        if (hasOtherOutOfScaleNote) {
+            return false;
+        }
+
+        const targetNotes = group.notes.filter(note =>
+            targetPcs.includes(getPitchClass(note))
+        );
+
+        if (targetNotes.length === 0) {
+            return false;
+        }
+
+        const targetTracks = [...new Set(
+            targetNotes.map(note => note.track)
+        )];
+
+        for (const track of targetTracks) {
+            const trackTargetNotes = targetNotes.filter(
+                note => note.track === track
+            );
+
+            const targetAverage =
+                trackTargetNotes.reduce(
+                    (sum, note) => sum + Number(note.midi), 0
+                ) / trackTargetNotes.length;
+
+            // Find the nearest preceding group on the same track.
+            let beforeAverage = null;
+
+            for (let i = index - 1; i >= 0; i--) {
+                const notes = groups[i].notes.filter(
+                    note => note.track === track
+                );
+
+                if (notes.length > 0) {
+                    beforeAverage =
+                        notes.reduce(
+                            (sum, note) => sum + Number(note.midi), 0
+                        ) / notes.length;
+                    break;
+                }
+            }
+
+            // Find the nearest following group on the same track.
+            let afterAverage = null;
+
+            for (let i = index + 1; i < groups.length; i++) {
+                const notes = groups[i].notes.filter(
+                    note => note.track === track
+                );
+
+                if (notes.length > 0) {
+                    afterAverage =
+                        notes.reduce(
+                            (sum, note) => sum + Number(note.midi), 0
+                        ) / notes.length;
+                    break;
+                }
+            }
+
+            const isAscending =
+                (beforeAverage !== null &&
+                    targetAverage > beforeAverage) ||
+                (afterAverage !== null &&
+                    afterAverage > targetAverage);
+
+            const isDescending =
+                (beforeAverage !== null &&
+                    targetAverage < beforeAverage) ||
+                (afterAverage !== null &&
+                    afterAverage < targetAverage);
+
+            if (isDescending) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Check whether both raised 6th and raised 7th
+    // occur within the candidate's continuous segment.
+    function hasMelodicMinorEvidenceInCandidateRun(
+        candidate,
+        currentGroups,
+        noteGroup,
+        groups,
+        groupIndex
+    ) {
+        if (
+            candidate.mode !== "minor" ||
+            candidate.type !== "M"
+        ) {
+            return false;
+        }
+
+        const raised6th = (candidate.root + 9) % 12;
+        const raised7th = (candidate.root + 11) % 12;
+
+        // Include the groups already accepted in the current segment
+        // and the group currently being evaluated.
+            const candidateRunGroups = [
+                    ...currentGroups,
+                    noteGroup
+                ];
+
+                // Look ahead while the candidate remains compatible.
+                for (let i = groupIndex + 1; i < groups.length; i++) {
+            const futureGroup = groups[i];
+
+            const fits =
+                groupFitsCandidate(candidate, futureGroup);
+
+            const descendingException =
+                !fits &&
+                isMelodicMinorDescendingException(
+                    candidate,
+                    futureGroup,
+                    groups,
+                    i
+                );
+
+            if (!fits && !descendingException) {
+                break;
+            }
+
+            candidateRunGroups.push(futureGroup);
+        }
+
+        const hasRaised6th = candidateRunGroups.some(
+            group => group.pitchClasses.includes(raised6th)
+        );
+
+        const hasRaised7th = candidateRunGroups.some(
+            group => group.pitchClasses.includes(raised7th)
+        );
+
+        return hasRaised6th && hasRaised7th;
+    }
+
+    // Merge both hands and all tracks.
+    // Notes at the same tick form one onset group.
+    for (const note of scoreData) {
+        const tick = Number(note.start);
+
+        if (!Number.isFinite(tick) ||
+            !Number.isFinite(Number(note.midi))) {
+            continue;
+        }
+
+        if (!notesByTick.has(tick)) {
+            notesByTick.set(tick, []);
+        }
+
+        notesByTick.get(tick).push(note);
+        if (Number(note.start) >= 450 &&
+    Number(note.start) <= 510) {
+    console.log("[NOTE TICK CHECK]", {
+        start: note.start,
+        midi: Number(note.midi),
+        pitch: stage12NoteNames[getPitchClass(note)],
+        track: note.track
+    });
+}
+
+    }
+
+    const onsetGroups = Array.from(notesByTick.entries())
+        .map(([tick, notes]) => ({
+            tick,
+            notes,
+            pitchClasses: Array.from(new Set(
+                notes.map(getPitchClass)
+            ))
+        }))
+        .sort((a, b) => a.tick - b.tick);
+
+    const segments = [];
+    let current = null;
+
+    function createSegment(groups, candidates) {
+        const firstGroup = groups[0];
+        const counts = new Array(12).fill(0);
+        const pitchClasses = new Set();
+
+        let noteCount = 0;
+
+        for (const group of groups) {
+            noteCount += group.notes.length;
+
+            for (const pc of group.pitchClasses) {
+                pitchClasses.add(pc);
+            }
+
+            for (const note of group.notes) {
+                counts[getPitchClass(note)]++;
+            }
+        }
+
+        return {
+            startTick: firstGroup.tick,
+            endTick: null,
+            onsetGroupCount: groups.length,
+            noteCount,
+            pitchClasses,
+            pcCounts: counts,
+            candidates,
+            unresolved: candidates.length === 0,
+            groups: groups.slice(),
+            startTrigger: [],
+            endTrigger: [],
+            modulationTick: null
+        };
+    }
+
+    function startSegment(group) {
+        const candidates = allCandidates.filter(candidate =>
+            groupFitsCandidate(candidate, group)
+        );
+
+        if (STAGE12_DEBUG) {
+            console.log("[STAGE1 START]", {
+                group: stage12FormatGroup(group),
+                candidateCount: candidates.length,
+                candidates: stage12FormatCandidates(candidates)
+            });
+        }
+
+if (group.tick >= 27648 && group.tick <= 28416) {
+    console.log("[SEGMENT 12 START CHECK]", {
+        tick: group.tick,
+        notes: group.notes.map(note => ({
+            midi: Number(note.midi),
+            pitch: stage12NoteNames[getPitchClass(note)],
+            track: note.track
+        })),
+        candidates: candidates.map(c => ({
+            root: c.root,
+            mode: c.mode,
+            type: c.type
+        }))
+    });
+}
+        return createSegment([group], candidates);
+    }
+
+    function closeSegment(segment, group, candidatesBeforeCause) {
+    console.log("[CLOSE SEGMENT CHECK]", {
+        tick: group.tick,
+        candidatesBeforeCause
+    });
+
+    segment.endTick = group.tick;
+    segment.endTriggerTick = group.tick;
+
+    // Identify every note that is outside all candidates
+    // that existed immediately before the cause onset group.
+    segment.endTrigger = candidatesBeforeCause.length > 0
+        ? group.notes.filter(note => {
+            const pc = getPitchClass(note);
+
+            return candidatesBeforeCause.every(candidate =>
+                !candidate.pitchClassSet.has(pc)
+            );
+        }).map(note => ({
+            midi: Number(note.midi),
+            track: note.track,
+            channel: note.channel
+        }))
+        : [];
+}
+
+/*
+function closeSegment(segment, group) {
+        segment.endTick = group.tick;
+        segment.endTriggerTick = group.tick;
+
+        segment.endTrigger = group.notes.filter(note => {
+            const pc = getPitchClass(note);
+
+            return segment.candidates.every(candidate =>
+                !candidate.pitchClassSet.has(pc)
+            );
+        }).map(note => ({
+            midi: Number(note.midi),
+            track: note.track,
+            channel: note.channel
+        }));
+    }
+*/
+
+
+    // Find the latest quarter-note boundary in the interval.
+    function findBeatBoundary(startTick, endTick) {
+        const ticksPerBeat = ticksPerQuarterNote;
+
+        const first = Math.ceil(startTick / ticksPerBeat);
+        const last = Math.floor(endTick / ticksPerBeat);
+
+        if (first > last) return null;
+
+        return last * ticksPerBeat;
+    }
+
+    function createNewSegment(oldSegment, triggerGroup) {
+
+    // The new segment starts with the entire cause onset group.
+    const newSegment = startSegment(triggerGroup);
+
+    // Use the exact onset time as the segment boundary.
+    newSegment.startTick = triggerGroup.tick;
+    newSegment.modulationTick = triggerGroup.tick;
+    newSegment.startTriggerTick = triggerGroup.tick;
+
+        return newSegment;
+    }
+
+    // When a complete onset group eliminates every candidate, inspect
+    // the notes in that group one at a time to identify the old segment's
+    // candidate. Stop immediately when exactly one candidate remains.
+        // Resolve the old segment candidate by checking
+    // each note in the triggering onset group.
+
+function resolveOldCandidateFromOnsetGroup(
+    candidates,
+    currentGroups,
+    group,
+    groups,
+    groupIndex
+) {
+    // Start with the candidates before the cause onset group.
+    let refinedCandidates = candidates.slice();
+
+    if (STAGE12_DEBUG) {
+        console.log("[STAGE1 FORWARD START]", {
+            tick: group.tick,
+            candidates:
+                stage12FormatCandidates(refinedCandidates)
+        });
+    }
+
+    // Evaluate each note cumulatively in the existing note order.
+    for (const note of group.notes) {
+        const pitchClass = getPitchClass(note);
+
+        const noteGroup = {
+            tick: group.tick,
+            notes: [note],
+            pitchClasses: [pitchClass]
+        };
+
+        const matchingCandidates = refinedCandidates.filter(
+            candidate =>
+                groupFitsCandidate(candidate, noteGroup) ||
+                (
+                    isMelodicMinorDescendingException(
+                        candidate,
+                        noteGroup,
+                        groups,
+                        groupIndex
+                    ) &&
+                        hasMelodicMinorEvidenceInCandidateRun(
+                            candidate,
+                            currentGroups,
+                            noteGroup,
+                            groups,
+                            groupIndex
+                        )
+                )
+        );
+
+        // Update only when at least one candidate remains.
+        // If all candidates are eliminated, ignore this note.
+        if (matchingCandidates.length > 0) {
+            refinedCandidates = matchingCandidates;
+        }
+        if (refinedCandidates.length === 1) {
+            break;
+        }
+        if (STAGE12_DEBUG) {
+            console.log("[STAGE1 FORWARD NOTE]", {
+                tick: group.tick,
+                midi: Number(note.midi),
+                pitch: stage12NoteNames[pitchClass],
+                before:
+                    stage12FormatCandidates(
+                        refinedCandidates.length > 0
+                            ? candidates.filter(c =>
+                                refinedCandidates.includes(c)
+                            )
+                            : candidates
+                    ),
+                matching:
+                    stage12FormatCandidates(matchingCandidates),
+                after:
+                    stage12FormatCandidates(refinedCandidates)
+            });
+        }
+    }
+
+    if (STAGE12_DEBUG) {
+        console.log("[STAGE1 FORWARD RESULT]", {
+            tick: group.tick,
+            candidates:
+                stage12FormatCandidates(refinedCandidates)
+        });
+    }
+
+    return refinedCandidates;
+}
+
+/*
+    function resolveOldCandidateFromOnsetGroup(
+    candidates,
+    currentGroups,
+    group,
+    groups,
+    groupIndex
+) {
+    // Every note is evaluated independently against the same
+    // original candidate set.
+    const originalCandidates = candidates.slice();
+
+    // Collect candidates uniquely identified by individual notes.
+    const resolvedCandidates = [];
+
+    if (STAGE12_DEBUG) {
+        console.log("[STAGE1 FORWARD START]", {
+            tick: group.tick,
+            candidates:
+                stage12FormatCandidates(originalCandidates)
+        });
+    }
+
+    for (const note of group.notes) {
+        const notePitchClass = getPitchClass(note);
+
+        const noteGroup = {
+            tick: group.tick,
+            notes: [note],
+            pitchClasses: [notePitchClass]
+        };
+
+        // Always start from the original candidate set.
+        const matchingCandidates = originalCandidates.filter(
+            candidate =>
+                groupFitsCandidate(candidate, noteGroup) ||
+                (
+                    isMelodicMinorDescendingException(
+                        candidate,
+                        noteGroup,
+                        groups,
+                        groupIndex
+                    ) &&
+                    hasMelodicMinorEvidenceInCandidateRun(
+                        candidate,
+                        currentGroups,
+                        group,
+                        groups,
+                        groupIndex
+                    )
+                )
+        );
+
+        if (STAGE12_DEBUG) {
+            console.log("[STAGE1 FORWARD NOTE]", {
+                tick: group.tick,
+                midi: Number(note.midi),
+                pitch: stage12NoteNames[notePitchClass],
+                before:
+                    stage12FormatCandidates(originalCandidates),
+                after:
+                    stage12FormatCandidates(matchingCandidates)
+            });
+        }
+
+        // Record a uniquely identified candidate.
+        if (matchingCandidates.length === 1) {
+            resolvedCandidates.push(matchingCandidates[0]);
+        }
+    }
+
+    // Remove duplicate candidate references.
+    const uniqueResolvedCandidates = [
+        ...new Map(
+            resolvedCandidates.map(candidate => [
+                `${candidate.root}_${candidate.mode}_${candidate.type}`,
+                candidate
+            ])
+        ).values()
+    ];
+
+    // Resolve only when all unique results agree.
+    if (uniqueResolvedCandidates.length === 1) {
+        if (STAGE12_DEBUG) {
+            console.log("[STAGE1 FORWARD RESOLVED]", {
+                tick: group.tick,
+                selected:
+                    stage12FormatCandidates(uniqueResolvedCandidates)
+            });
+        }
+
+        return uniqueResolvedCandidates[0];
+    }
+
+    if (STAGE12_DEBUG) {
+        console.log("[STAGE1 FORWARD UNRESOLVED]", {
+            tick: group.tick,
+            uniqueResults:
+                stage12FormatCandidates(uniqueResolvedCandidates),
+            reason: uniqueResolvedCandidates.length > 1
+                ? "Conflicting individual-note results"
+                : "No individual note uniquely identifies a candidate"
+        });
+    }
+
+    return null;
+}
+*/
+
+    for (const group of onsetGroups) {
+        if (!current) {
+            current = startSegment(group);
+            continue;
+        }
+
+        const groupIndex = onsetGroups.indexOf(group);
+        if (STAGE12_DEBUG) {
+            console.log("[STAGE1 FILTER BEFORE]", {
+                groupIndex,
+                currentStartTick: current.startTick,
+                currentCandidateCount: current.candidates.length,
+                currentCandidates:
+                    stage12FormatCandidates(current.candidates),
+                group: stage12FormatGroup(group)
+            });
+        }
+
+        const candidatesBeforeCause = current.candidates.slice();
+        const nextCandidates = current.candidates.filter(candidate =>
+            groupFitsCandidate(candidate, group) ||
+            (
+                isMelodicMinorDescendingException(
+                    candidate,
+                    group,
+                    onsetGroups,
+                    groupIndex
+                ) &&
+                hasMelodicMinorEvidenceInCandidateRun(
+                    candidate,
+                    current.groups,
+                    group,
+                    onsetGroups,
+                    groupIndex
+                )
+            )
+        );
+
+        if (STAGE12_DEBUG) {
+            console.log("[STAGE1 FILTER AFTER]", {
+                groupIndex,
+                tick: group.tick,
+                beforeCount: current.candidates.length,
+                afterCount: nextCandidates.length,
+                remainingCandidates:
+                    stage12FormatCandidates(nextCandidates),
+                eliminated:
+                    current.candidates
+                        .filter(c => !nextCandidates.includes(c))
+                        .map(c => stage12FormatCandidates([c])[0])
+            });
+        }
+
+        if (current.unresolved || nextCandidates.length === 0) {
+            // Individual-note refinement is needed only when multiple
+            // candidates survived before this onset group was evaluated.
+            if (
+                !current.unresolved &&
+                current.candidates.length > 1 &&
+                nextCandidates.length === 0
+            ) {
+                const refinedCandidates =
+                    resolveOldCandidateFromOnsetGroup(
+                        current.candidates,
+                        current.groups,
+                        group,
+                        onsetGroups,
+                        groupIndex
+                    );
+
+                current.candidates = refinedCandidates;
+                // If unresolved, retain the pre-trigger candidates.
+                // The reverse-refinement stage can then handle ambiguity.
+            }
+
+            closeSegment(current, group, candidatesBeforeCause);
+
+            const oldSegment = current;
+            const newSegment = createNewSegment(oldSegment, group);
+
+            if (oldSegment.groups.length > 0) {
+                segments.push(oldSegment);
+            }
+
+            current = newSegment;
+
+            continue;
+        }
+
+        current.candidates = nextCandidates;
+
+        current.onsetGroupCount++;
+        current.noteCount += group.notes.length;
+        current.groups.push(group);
+
+        for (const pc of group.pitchClasses) {
+            current.pitchClasses.add(pc);
+        }
+        for (const note of group.notes) {
+            current.pcCounts[getPitchClass(note)]++;
+        }
+    }
+
+    if (current) {
+        const lastTick = onsetGroups.length
+            ? onsetGroups[onsetGroups.length - 1].tick
+            : current.startTick;
+
+        current.endTick = Math.max(
+            lastTick + 1,
+            current.startTick + 1
+        );
+
+        segments.push(current);
+    }
+
+    // Resolve ambiguous candidates by scanning backward
+    // from the onset group that caused the new segment.
+    // Only the previous segment's candidates are updated.
+    // Segment boundaries and evaluation data remain unchanged.
+
+function resolveOldCandidateBackward(
+    oldCandidates,
+    causeGroup,
+    onsetGroups,
+    causeGroupIndex,
+    oldSegment
+) {
+    let candidates = oldCandidates.slice();
+
+    // Process onset groups backward.
+    for (
+        let groupIndex = causeGroupIndex;
+        groupIndex >= 0 && candidates.length > 1;
+        groupIndex--
+    ) {
+        const group = onsetGroups[groupIndex];
+
+        if (isRelativeKeyPair(candidates)) {
+            break;
+        }
+
+        // Evaluate each note cumulatively.
+        // A note that eliminates all candidates is ignored.
+        for (const note of group.notes) {
+            const pitchClass = getPitchClass(note);
+
+            const noteGroup = {
+                tick: group.tick,
+                notes: [note],
+                pitchClasses: [pitchClass]
+            };
+
+            const matchingCandidates = candidates.filter(
+                candidate =>
+                    groupFitsCandidate(candidate, noteGroup) ||
+                    (
+                        isMelodicMinorDescendingException(
+                            candidate,
+                            noteGroup,
+                            onsetGroups,
+                            groupIndex
+                        ) &&
+                        hasMelodicMinorEvidenceInCandidateRun(
+                            candidate,
+                            oldSegment.groups,
+                            noteGroup,
+                            onsetGroups,
+                            groupIndex
+                        )
+                    )
+            );
+
+            // Keep the previous candidates if this note
+            // would eliminate all of them.
+            if (matchingCandidates.length > 0) {
+                candidates = matchingCandidates;
+            }
+            if (STAGE12_DEBUG) {
+                console.log("[STAGE1 BACKWARD NOTE]", {
+                    tick: group.tick,
+                    midi: Number(note.midi),
+                    pitch: stage12NoteNames[pitchClass],
+                    matching:
+                        stage12FormatCandidates(matchingCandidates),
+                    remaining:
+                        stage12FormatCandidates(candidates)
+                });
+            }
+            if (candidates.length === 1) {
+                break;
+            }
+        }
+
+        if (STAGE12_DEBUG) {
+            console.log("[STAGE1 BACKWARD GROUP]", {
+                tick: group.tick,
+                remaining:
+                    stage12FormatCandidates(candidates)
+            });
+        }
+    }
+
+    return candidates;
+}
+
+/*
+function resolveOldCandidateBackward(
+    oldCandidates,
+    causeGroup,
+    onsetGroups,
+    causeGroupIndex,
+    oldSegment
+) {
+    let candidates = oldCandidates.slice();
+
+    // Process the cause onset group first,
+    // then proceed backward toward the beginning of the song.
+    for (
+        let groupIndex = causeGroupIndex;
+        groupIndex >= 0 && candidates.length > 1;
+        groupIndex--
+    ) {
+        const group = onsetGroups[groupIndex];
+
+        if (isRelativeKeyPair(candidates)) {
+            break;
+        }
+
+        // Use the same original candidate set
+        // for every note in this onset group.
+        const originalCandidates = candidates.slice();
+        let resolvedCandidate = null;
+
+        // Evaluate notes independently in their existing order.
+        for (const note of group.notes) {
+            const pitchClass = getPitchClass(note);
+
+            const noteGroup = {
+                tick: group.tick,
+                notes: [note],
+                pitchClasses: [pitchClass]
+            };
+
+            const matchingCandidates = originalCandidates.filter(
+                candidate =>
+                    groupFitsCandidate(candidate, noteGroup) ||
+                    (
+                        isMelodicMinorDescendingException(
+                            candidate,
+                            noteGroup,
+                            onsetGroups,
+                            groupIndex
+                        ) &&
+                        hasMelodicMinorEvidenceInCandidateRun(
+                            candidate,
+                            oldSegment.groups,
+                            noteGroup,
+                            onsetGroups,
+                            groupIndex
+                        )
+                    )
+            );
+
+            if (STAGE12_DEBUG) {
+                console.log("[STAGE1 BACKWARD NOTE]", {
+                    tick: group.tick,
+                    midi: Number(note.midi),
+                    pitch: stage12NoteNames[pitchClass],
+                    remaining:
+                        stage12FormatCandidates(matchingCandidates)
+                });
+            }
+
+            // Adopt the first note that identifies
+            // exactly one candidate.
+            if (matchingCandidates.length === 1) {
+                resolvedCandidate = matchingCandidates[0];
+                break;
+            }
+        }
+
+        if (resolvedCandidate !== null) {
+            candidates = [resolvedCandidate];
+        }
+
+        if (STAGE12_DEBUG) {
+            console.log("[STAGE1 BACKWARD GROUP]", {
+                tick: group.tick,
+                decision:
+                    resolvedCandidate !== null
+                        ? "RESOLVED"
+                        : "UNRESOLVED - CONTINUE",
+                remaining:
+                    stage12FormatCandidates(candidates)
+            });
+        }
+    }
+
+    return candidates;
+}
+*/
+// Apply backward refinement to all segments.
+for (
+    let segmentIndex = 0;
+    segmentIndex < segments.length;
+    segmentIndex++
+) {
+    const oldSegment = segments[segmentIndex];
+
+    if (
+        !oldSegment.groups ||
+        oldSegment.groups.length === 0 ||
+        !oldSegment.candidates ||
+        oldSegment.candidates.length <= 1 ||
+        isRelativeKeyPair(oldSegment.candidates)
+    ) {
+        continue;
+    }
+
+    // Start from the first onset group of the current segment.
+    const causeGroup = oldSegment.groups[0];
+    const causeGroupIndex = onsetGroups.indexOf(causeGroup);
+
+    if (causeGroupIndex < 0) {
+        continue;
+    }
+
+    // Use the candidates remaining after forward refinement.
+    const originalCandidates = oldSegment.candidates.slice();
+
+    const refinedCandidates = resolveOldCandidateBackward(
+        originalCandidates,
+        causeGroup,
+        onsetGroups,
+        causeGroupIndex,
+        oldSegment
+    );
+
+    oldSegment.candidates = refinedCandidates;
+}
+/*
+// Apply backward refinement to the previous segment,
+// starting from that segment's first onset group.
+for (
+    let segmentIndex = 1;
+    segmentIndex < segments.length;
+    segmentIndex++
+) {
+    const oldSegment = segments[segmentIndex - 1];
+    const newSegment = segments[segmentIndex];
+
+    if (
+        !oldSegment.groups ||
+        oldSegment.groups.length === 0 ||
+        !newSegment.groups ||
+        newSegment.groups.length === 0 ||
+        oldSegment.candidates.length <= 1 ||
+        isRelativeKeyPair(oldSegment.candidates)
+    ) {
+        continue;
+    }
+
+    // Start from the first onset group of the old segment.
+    const causeGroup = oldSegment.groups[0];
+    const causeGroupIndex = onsetGroups.indexOf(causeGroup);
+
+    if (causeGroupIndex < 0) {
+        continue;
+    }
+
+    const originalCandidates = oldSegment.candidates.slice();
+
+    const refinedCandidates = resolveOldCandidateBackward(
+        originalCandidates,
+        causeGroup,
+        onsetGroups,
+        causeGroupIndex,
+        oldSegment
+    );
+
+    // Update candidates only.
+    oldSegment.candidates = refinedCandidates;
+}
+
+    // Apply backward refinement to the previous segment,
+    // using the next segment's first onset group as the cause.
+    for (
+        let segmentIndex = 1;
+        segmentIndex < segments.length;
+        segmentIndex++
+    ) {
+        const oldSegment = segments[segmentIndex - 1];
+        const newSegment = segments[segmentIndex];
+
+        if (
+            !oldSegment.groups ||
+            oldSegment.groups.length === 0 ||
+            !newSegment.groups ||
+            newSegment.groups.length === 0 ||
+            oldSegment.candidates.length <= 1 ||
+            isRelativeKeyPair(oldSegment.candidates)
+        ) {
+if (STAGE12_DEBUG) {
+    console.log("[STAGE1 BACKWARD SKIP CHECK]", {
+        segment: segmentIndex,
+        oldCandidateCount: oldSegment.candidates.length,
+        oldCandidates:
+            stage12FormatCandidates(oldSegment.candidates),
+        oldGroupCount: oldSegment.groups?.length,
+        newGroupCount: newSegment.groups?.length,
+        isRelativePair:
+            isRelativeKeyPair(oldSegment.candidates)
+    });
+}
+            continue;
+        }
+
+        const causeGroup = newSegment.groups[0];
+        const causeGroupIndex = onsetGroups.indexOf(causeGroup);
+
+        if (causeGroupIndex < 0) {
+            continue;
+        }
+
+        const originalCandidates = oldSegment.candidates.slice();
+
+        if (STAGE12_DEBUG) {
+            console.log("[STAGE1 BACKWARD START]", {
+                oldSegment: segmentIndex,
+                startTick: oldSegment.startTick,
+                causeTick: causeGroup.tick,
+                candidates:
+                    stage12FormatCandidates(originalCandidates)
+            });
+        }
+
+
+        const refinedCandidates = resolveOldCandidateBackward(
+            originalCandidates,
+            causeGroup,
+            onsetGroups,
+            causeGroupIndex,
+            oldSegment
+        );
+
+        // Update candidates only.
+        // Do not modify segment boundaries, groups, counts,
+        // triggers, or evaluation data.
+        oldSegment.candidates = refinedCandidates;
+
+        if (STAGE12_DEBUG) {
+            console.log("[STAGE1 BACKWARD RESULT]", {
+                oldSegment: segmentIndex,
+                causeTick: causeGroup.tick,
+                before:
+                    stage12FormatCandidates(originalCandidates),
+                after:
+                    stage12FormatCandidates(refinedCandidates)
+            });
+        }
+    }
+
+// Apply backward refinement to the final segment.
+// Search backward across its starting boundary.
+if (segments.length > 0) {
+    const finalSegment = segments[segments.length - 1];
+
+    if (
+        finalSegment.groups &&
+        finalSegment.groups.length > 0 &&
+        finalSegment.candidates.length > 1 &&
+        !isRelativeKeyPair(finalSegment.candidates)
+    ) {
+        const causeGroup = finalSegment.groups[0];
+        const causeGroupIndex = onsetGroups.indexOf(causeGroup);
+
+        if (causeGroupIndex >= 0) {
+            const originalCandidates =
+                finalSegment.candidates.slice();
+
+            if (STAGE12_DEBUG) {
+                console.log("[STAGE1 BACKWARD FINAL START]", {
+                    startTick: finalSegment.startTick,
+                    causeTick: causeGroup.tick,
+                    candidates:
+                        stage12FormatCandidates(originalCandidates)
+                });
+            }
+
+            const refinedCandidates = resolveOldCandidateBackward(
+                originalCandidates,
+                causeGroup,
+                onsetGroups,
+                causeGroupIndex,
+                finalSegment
+            );
+
+            finalSegment.candidates = refinedCandidates;
+
+            if (STAGE12_DEBUG) {
+                console.log("[STAGE1 BACKWARD FINAL RESULT]", {
+                    startTick: finalSegment.startTick,
+                    causeTick: causeGroup.tick,
+                    before:
+                        stage12FormatCandidates(originalCandidates),
+                    after:
+                        stage12FormatCandidates(refinedCandidates)
+                });
+            }
+        }
+    }
+}
+*/
+    if (STAGE12_DEBUG) {
+        console.log("[STAGE1 FINAL SEGMENTS]", segments.map(
+            (segment, index) => ({
+                segment: index + 1,
+                startTick: segment.startTick,
+                endTick: segment.endTick,
+                onsetGroupCount: segment.onsetGroupCount,
+                noteCount: segment.noteCount,
+                candidateCount: segment.candidates.length,
+                candidates:
+                    stage12FormatCandidates(segment.candidates),
+                startTriggerTick: segment.startTriggerTick,
+                endTriggerTick: segment.endTriggerTick,
+                modulationTick: segment.modulationTick
+            })
+        ));
+    }
+
+    return segments;
+}
+
+
+function stage12RefineCandidates(segments) {
+    const allGroups = [
+        ...new Set(
+            segments.flatMap(segment => segment.groups || [])
+        )
+    ].sort((a, b) => a.tick - b.tick);
+console.log(
+    "[STAGE3 GROUP SOURCE]",
+    segments.map((segment, segmentIndex) => ({
+        segmentIndex,
+        startTick: segment.startTick,
+        endTick: segment.endTick,
+        groups: (segment.groups || [])
+            .filter(group => group.tick === 9024)
+            .map(group => ({
+                tick: group.tick,
+                notes: group.notes.map(note => ({
+                    midi: note.midi,
+                    track: note.track,
+                    channel: note.channel
+                }))
+            }))
+    })).filter(segment => segment.groups.length > 0)
+);
+console.log(
+    "[STAGE3 ALL GROUPS AT 9024]",
+    allGroups
+        .filter(group => group.tick === 9024)
+        .map((group, index) => ({
+            index,
+            notes: group.notes.map(note => ({
+                midi: note.midi,
+                track: note.track,
+                channel: note.channel
+            }))
+        }))
+);
+
+    function getPitchClass(note) {
+        return ((Number(note.midi) % 12) + 12) % 12;
+    }
+function isTriggerNote(note, trigger) {
+    const sameTrack =
+        note.track == null && trigger.track == null ||
+        Number(note.track) === Number(trigger.track);
+
+    const sameChannel =
+        note.channel == null && trigger.channel == null ||
+        Number(note.channel) === Number(trigger.channel);
+
+    const result =
+        Number(note.midi) === Number(trigger.midi) &&
+        sameTrack &&
+        sameChannel;
+
+    if (Number(note.midi) === Number(trigger.midi)) {
+        console.log("[TRIGGER MATCH DEBUG]", {
+            noteMidi: note.midi,
+            noteTrack: note.track,
+            noteChannel: note.channel,
+            triggerMidi: trigger.midi,
+            triggerTrack: trigger.track,
+            triggerChannel: trigger.channel,
+            noteTrackType: typeof note.track,
+            noteChannelType: typeof note.channel,
+            result
+        });
+    }
+
+    return result;
+}
+/*
+    function isTriggerNote(note, trigger) {
+        return (
+            Number(note.midi) === Number(trigger.midi) &&
+            note.track === trigger.track &&
+            note.channel === trigger.channel
+        );
+    }
+*/
+function groupFitsCandidate(candidate, group) {
+    if (
+        !candidate ||
+        !(candidate.pitchClassSet instanceof Set)
+    ) {
+console.error("[INVALID SCALE CANDIDATE]", {
+    candidate,
+    group: {
+        tick: group?.tick,
+        pitchClasses: group?.pitchClasses
+    },
+    candidateType: typeof candidate,
+    candidateKeys: candidate
+        ? Object.keys(candidate)
+        : null
+});
+        console.trace("[groupFitsCandidate CALL STACK]");
+        throw new Error("Invalid scale candidate");
+    }
+
+    return group.pitchClasses.every(pitchClass =>
+        candidate.pitchClassSet.has(pitchClass)
+    );
+}
+/*
+    function groupFitsCandidate(candidate, group) {
+        return group.pitchClasses.every(pc =>
+            candidate.pitchClassSet.has(pc)
+        );
+    }
+*/
+    return segments.map((segment, segmentIndex) => {
+        const originalCandidates = segment.candidates.slice();
+
+        // No following segment or no end trigger: keep Stage 1 result.
+        if (
+            originalCandidates.length <= 1 ||
+            segment.endTriggerTick == null ||
+            !segment.endTrigger ||
+            segment.endTrigger.length === 0 ||
+            segmentIndex >= segments.length - 1
+        ) {
+            return originalCandidates;
+        }
+
+        const causeGroupIndex = allGroups.findIndex(group =>
+    group.tick === segment.endTriggerTick &&
+    group.notes.some(note =>
+        segment.endTrigger.some(trigger =>
+            isTriggerNote(note, trigger)
+        )
+    )
+);
+/*
+        const causeGroupIndex = allGroups.findIndex(
+            group => group.tick === segment.endTriggerTick
+        );
+*/
+        if (causeGroupIndex < 0) {
+            return originalCandidates;
+        }
+
+        let candidates = originalCandidates.slice();
+
+        // Start with the cause onset group.
+        // Temporarily exclude only the trigger notes.
+        for (
+            let groupIndex = causeGroupIndex;
+            groupIndex < allGroups.length;
+            groupIndex++
+        ) {
+            const originalGroup = allGroups[groupIndex];
+
+            const notes = groupIndex === causeGroupIndex
+                ? originalGroup.notes.filter(note =>
+                    !segment.endTrigger.some(trigger =>
+                        isTriggerNote(note, trigger)
+                    )
+                )
+                : originalGroup.notes;
+if (originalGroup.tick === 9024) {
+console.log("[STAGE3 TRIGGER CHECK]", {
+    segmentIndex,
+    groupIndex,
+    causeGroupIndex,
+    tick: originalGroup.tick,
+    endTrigger: segment.endTrigger,
+    causeGroupNotes: originalGroup.notes.map(note => ({
+        midi: Number(note.midi),
+        pitch: getPitchClass(note)
+    })),
+    remainingNotes: notes.map(note => ({
+        midi: Number(note.midi),
+        pitch: getPitchClass(note)
+    }))
+});
+}
+            // The cause group may contain only the excluded notes.
+            if (notes.length === 0) {
+                continue;
+            }
+
+            const group = {
+                tick: originalGroup.tick,
+                notes,
+                pitchClasses: [
+                    ...new Set(notes.map(getPitchClass))
+                ]
+            };
+
+            const matchingCandidates = candidates.filter(
+                candidate => groupFitsCandidate(candidate, group)
+            );
+
+            // Do not use an event that eliminates every candidate.
+            if (matchingCandidates.length === 0) {
+                continue;
+            }
+
+            candidates = matchingCandidates;
+
+            // One candidate is sufficient. Stop immediately.
+            if (candidates.length === 1) {
+                break;
+            }
+        }
+
+        return candidates;
+    });
+}
+
+function stage12FormatStartTrigger(segment) {
+    if (!segment.startTrigger || segment.startTrigger.length === 0) {
+        return "Start of song";
+    }
+
+    const tick = segment.startTriggerTick;
+    const position = Number.isFinite(tick)
+    ? (tick / ticksPerMeasure + 1).toFixed(2)
+    : "";
+
+    const notes = segment.startTrigger.map(note => {
+        const midi = note.midi;
+        const pc = ((midi % 12) + 12) % 12;
+        const octave = Math.floor(midi / 12) - 1;
+        const name = engs1[pc] + octave;
+
+        const hand = note.channel !== undefined
+            ? "Ch" + note.channel
+            : "";
+
+        return name + (hand ? " (" + hand + ")" : "");
+    }).join(", ");
+
+    return (position ? position + ": " : "") + notes;
+}
+
+function stage12FormatEndTrigger(segment) {
+    if (!segment.endTrigger || segment.endTrigger.length === 0) {
+        return "End of song";
+    }
+
+    const tick = segment.endTriggerTick;
+    const position = Number.isFinite(tick)
+        ? (tick / ticksPerMeasure +1).toFixed(2)
+        : "";
+
+    const notes = segment.endTrigger.map(note => {
+        const midi = note.midi;
+        const pc = ((midi % 12) + 12) % 12;
+        const octave = Math.floor(midi / 12) - 1;
+        const name = engs1[pc] + octave;
+
+        const hand = note.channel !== undefined
+            ? "Ch" + note.channel
+            : "";
+
+        return name + (hand ? " (" + hand + ")" : "");
+    }).join(", ");
+
+    return (position ? position + ": " : "") + notes;
+}
+
+
+const STAGE12_RELATIVE_KEY_WINDOW_GROUPS = 8;
+
+
+// Analyze tonic and fifth proportions by beat or measure.
+function stage12AnalyzeRelativeKeyTrends(
+    segment,
+    keyCandidates,
+    aggregationUnit = "beat"
+) {
+    const groups = segment.groups || [];
+    const trends = [];
+
+    const intervalTicks = aggregationUnit === "bar"
+        ? ticksPerMeasure
+        : ticksPerQuarterNote * 4 / timeSignatureDenominator;
+// Create relative-key pairs for major and minor candidates.
+// Harmonic and melodic minor candidates do not require
+// the corresponding major candidate to survive.
+    const pairMap = new Map();
+
+    for (const candidate of keyCandidates) {
+        let majorRoot;
+        let minorRoot;
+
+        if (candidate.mode === "major") {
+            majorRoot = candidate.root;
+            minorRoot = (majorRoot + 9) % 12;
+        } else if (candidate.mode === "minor") {
+            minorRoot = candidate.root;
+            majorRoot = (minorRoot + 3) % 12;
+        } else {
+            continue;
+        }
+
+        const pairId = majorRoot + ":" + minorRoot;
+
+        if (!pairMap.has(pairId)) {
+            pairMap.set(pairId, {
+                majorRoot,
+                minorRoot,
+                hasMajor: false,
+                hasMinor: false
+            });
+        }
+
+        const pair = pairMap.get(pairId);
+
+        if (candidate.mode === "major") {
+            pair.hasMajor = true;
+        } else {
+            pair.hasMinor = true;
+        }
+    }
+
+    const pairs = [...pairMap.values()];
+
+    const pairCount = pairs.length;
+
+    // Aggregate onset groups within each interval.
+    // Segment boundaries always take priority over interval boundaries.
+    // Aggregate all notes by beat or measure.
+// If a segment boundary occurs inside an interval,
+// assign the entire interval to the later segment.
+const intervalMap = new Map();
+
+const maxNoteTick = scoreData.reduce(
+    (max, note) =>
+        Math.max(max, Number(note.start) || 0),
+    0
+);
+
+const isLastSegment =
+    segment.endTick >= maxNoteTick;
+
+for (const note of scoreData) {
+    const noteTick = Number(note.start) || 0;
+
+    const intervalIndex = Math.floor(
+        noteTick / intervalTicks
+    );
+
+    const intervalStart =
+        intervalIndex * intervalTicks;
+
+    const intervalEnd =
+        intervalStart + intervalTicks;
+
+    // The interval belongs to the segment that
+    // contains its ending position.
+    const belongsToSegment =
+        intervalEnd > segment.startTick &&
+        (
+            intervalEnd <= segment.endTick ||
+            (
+                isLastSegment &&
+                intervalStart <= maxNoteTick
+            )
+        );
+
+    if (!belongsToSegment) continue;
+
+    if (!intervalMap.has(intervalIndex)) {
+        intervalMap.set(intervalIndex, {
+            intervalIndex,
+            tick: intervalStart,
+            noteCount: 0,
+            notes: []
+        });
+    }
+
+    const interval = intervalMap.get(intervalIndex);
+
+    interval.notes.push(note);
+    interval.noteCount++;
+}
+
+const intervals = [...intervalMap.values()]
+    .sort((a, b) => a.intervalIndex - b.intervalIndex);
+
+
+    console.log("[GRAPH INTERVAL CHECK]", {
+    segmentStart: segment.startTick,
+    segmentEnd: segment.endTick,
+    aggregationUnit,
+    intervals: intervals.map(interval => ({
+        tick: interval.tick,
+        intervalIndex: interval.intervalIndex,
+        noteCount: interval.noteCount,
+        notes: interval.notes.map(note => ({
+            midi: Number(note.midi),
+            pitchClass: ((Number(note.midi) % 12) + 12) % 12
+        }))
+    }))
+});
+    for (let pairIndex = 0; pairIndex < pairCount; pairIndex++) {
+        const pair = pairs[pairIndex];
+
+        const majorTonic = pair.majorRoot;
+        const majorFifth = (pair.majorRoot + 7) % 12;
+
+        const minorTonic = pair.minorRoot;
+        const minorFifth = (pair.minorRoot + 7) % 12;
+
+        const points = [];
+
+        for (const interval of intervals) {
+            let majorTonicCount = 0;
+            let majorFifthCount = 0;
+            let minorTonicCount = 0;
+            let minorFifthCount = 0;
+
+            for (const note of interval.notes) {
+                const pc =
+                    ((Number(note.midi) % 12) + 12) % 12;
+
+                if (pc === majorTonic) majorTonicCount++;
+                if (pc === majorFifth) majorFifthCount++;
+                if (pc === minorTonic) minorTonicCount++;
+                if (pc === minorFifth) minorFifthCount++;
+            }
+
+            if (interval.noteCount === 0) continue;
+
+            const denominator = interval.noteCount;
+
+            const majorTonicValue =
+                majorTonicCount / denominator * 100;
+
+            const majorFifthValue =
+                majorFifthCount / denominator * 100;
+
+            const minorTonicValue =
+                minorTonicCount / denominator * 100;
+
+            const minorFifthValue =
+                minorFifthCount / denominator * 100;
+
+            const majorValue =
+                majorTonicValue + majorFifthValue;
+
+            const minorValue =
+                minorTonicValue + minorFifthValue;
+
+            points.push({
+                intervalIndex: interval.intervalIndex,
+                intervalNumber: interval.intervalIndex + 1,
+                tick: interval.tick,
+
+                majorTonicValue,
+                majorFifthValue,
+                minorTonicValue,
+                minorFifthValue,
+
+                majorValue,
+                minorValue,
+
+                difference: majorValue - minorValue,
+
+                majorTonicCount,
+                majorFifthCount,
+                minorTonicCount,
+                minorFifthCount,
+                noteCount: denominator
+            });
+        }
+
+        if (points.length === 0) continue;
+
+        trends.push({
+            majorName: stage12KeyName(pair.majorRoot, "major"),
+            minorName: stage12KeyName(pair.minorRoot, "minor"),
+
+            pairIndex,
+            pairCount,
+
+            majorRoot: pair.majorRoot,
+            minorRoot: pair.minorRoot,
+
+            points,
+            firstDifference: points[0].difference,
+            lastDifference: points[points.length - 1].difference
+        });
+    }
+
+    return trends;
+}
+
+function stage12EvaluateSegment(
+    segment,
+    candidates = segment.candidates
+) {
+    /*
+console.log("Segment 9 Evaluation", {
+    startTick: segment.startTick,
+    endTick: segment.endTick,
+    pitchClasses: [...segment.pitchClasses],
+    pcCounts: segment.pcCounts,
+candidates: segment.candidates.map(c => ({
+    ...c,
+    pitchClassSet: [...c.pitchClassSet]
+}))
+});
+*/
+const keyMap = new Map();
+
+    for (const scale of candidates) {
+        const id = scale.mode + ":" + scale.root;
+
+        if (!keyMap.has(id)) {
+            const root = scale.root;
+            const fifth = (root + 7) % 12;
+
+            keyMap.set(id, {
+                root,
+                fifth,
+                mode: scale.mode,
+                types: new Set(),
+                tonicCount: segment.pcCounts[root],
+                fifthCount: segment.pcCounts[fifth],
+                score:
+                    segment.pcCounts[root] +
+                    segment.pcCounts[fifth]
+            });
+        }
+
+        if (scale.mode === "major") {
+            keyMap.get(id).types.add("M");
+        }
+    }
+
+    // Determine minor type from characteristic notes.
+    for (const item of keyMap.values()) {
+        if (item.mode !== "minor") continue;
+
+        const root = item.root;
+
+        const raised6th = (root + 9) % 12;
+        const raised7th = (root + 11) % 12;
+
+        const hasRaised6th = segment.pcCounts[raised6th] > 0;
+        const hasRaised7th = segment.pcCounts[raised7th] > 0;
+
+        if (hasRaised6th && hasRaised7th) {
+            item.types.add("M");
+        } else if (hasRaised7th) {
+            item.types.add("H");
+        } else {
+            item.types.add("N");
+        }
+    }
+
+    const keyCandidates = Array.from(keyMap.values()).map(item => ({
+        ...item,
+        types: Array.from(item.types).sort(),
+        name: stage12KeyName(item.root, item.mode)
+    })).sort((a, b) =>
+        b.score - a.score ||
+        a.name.localeCompare(b.name)
+    );
+
+    // Analyze relative major/minor key transitions.
+    const relativeKeyTrends =
+        stage12AnalyzeRelativeKeyTrends(
+            segment,
+            keyCandidates
+        );
+
+    const scaleLabels = [];
+
+    for (const item of keyCandidates) {
+        const typeText = item.mode === "minor"
+            ? "(" + item.types.join("/") + ")"
+            : "";
+
+        scaleLabels.push(item.name + typeText);
+    }
+
+    scaleLabels.sort();
+
+    let selected = null;
+    let tied = false;
+
+    if (keyCandidates.length === 1) {
+        selected = keyCandidates[0];
+    } else if (keyCandidates.length > 1) {
+        if (keyCandidates[0].score > keyCandidates[1].score) {
+            selected = keyCandidates[0];
+        } else if (keyCandidates[0].score === keyCandidates[1].score) {
+            tied = true;
+        }
+    }
+
+
+    return {
+        keyCandidates,
+        scaleLabels,
+        selected,
+        tied,
+        relativeKeyTrends
+    };
+}
+
+function keyEstimationStage12() {
+
+    estimatedMeasureKeys = [];
+    estimatedKeySegments = [];
+
+    const segments = stage12BuildSegments();
+    const stage2Candidates =
+    stage12RefineCandidates(segments);
+
+    const maxTick = scoreData.reduce((max, note) =>
+        Math.max(max, Number(note.start) || 0), 0);
+    const ticksPerGraphBeat =
+        ticksPerQuarterNote * 4 / timeSignatureDenominator;
+
+    canvas.width = 1800;
+    // Extra space accommodates the explanatory lines above the results table.
+    canvas.height = Math.max(
+        600,
+        600 + segments.length * 42
+    );
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "black";
+    ctx.textAlign = "left";
+    ctx.font = "bold 18px Arial";
+    ctx.fillText("Two-stage scale-change and key estimation", 12, 26);
+
+    ctx.font = "12px Arial";
+    ctx.fillText("Stage 1: scale compatibility; H requires raised 7th, M requires raised 6th and raised 7th within the segment.", 12, 48);
+    ctx.fillText("Stage 2: compare note counts of tonic + fifth for each surviving key candidate. A tie is left unresolved.", 12, 66);
+    ctx.fillText("Bar range: The integer part is the bar number; the decimal part shows the position within that bar (0.00 = beginning, 0.50 = halfway).", 12, 86);
+    ctx.fillText("Segment boundary: Start is inclusive and End is exclusive. A boundary position belongs to the next segment.", 12, 104);
+    ctx.fillText(
+        "Onset groups: All notes starting at the same time form one group for Stage 1. Stage 2 counts individual notes.",
+        12,
+        122
+    );
+
+    const headerY = 148;
+    ctx.font = "bold 12px Arial";
+    ctx.fillText("Segment", 12, headerY);
+    ctx.fillText("Bar range", 100, headerY);
+    ctx.fillText("End trigger", 220, headerY);
+    ctx.fillText("Onset groups", 400, headerY);
+    ctx.fillText("Stage 1: surviving scale candidates", 500, headerY);
+    ctx.fillText("Stage 2: tonic + fifth counts", 800, headerY);
+
+    const relativeKeyGraphItems = [];
+
+    for (let i = 0; i < segments.length; i++) {
+        const segment = segments[i];
+        const result = stage12EvaluateSegment(
+            segment,
+            stage2Candidates[i]
+        );
+
+        // Display beat-by-beat relative-key analysis.
+        for (const trend of result.relativeKeyTrends) {
+            relativeKeyGraphItems.push({
+                segment: i + 1,
+                trend
+            });
+        }
+
+        const y = 172 + i * 42;
+        const startBar = segment.startTick / ticksPerMeasure + 1;
+        const endBar = segment.endTick / ticksPerMeasure + 1;
+        const barText = startBar.toFixed(2) + " - " + endBar.toFixed(2);
+
+        ctx.font = "12px Arial";
+        ctx.fillStyle = "black";
+        ctx.fillText(String(i + 1), 20, y);
+        ctx.fillText(barText, 100, y);
+        ctx.fillText(
+            stage12FormatEndTrigger(segment),
+            220,
+            y
+        );
+        ctx.fillText(String(segment.onsetGroupCount), 400, y);
+
+        const candidateText = segment.unresolved
+            ? "No 7-note candidate fits this simultaneous onset group"
+            : result.scaleLabels.join(", ");
+        ctx.fillText(candidateText, 500, y, 770);
+
+        let scoreText = "";
+        if (segment.unresolved) {
+            scoreText = "Unresolved scale group";
+            } else if (result.keyCandidates.length === 0) {
+            scoreText = "No key candidate";
+            } else {
+                scoreText = result.keyCandidates.slice(0, 7).map(item =>
+                    item.name + " " + item.tonicCount + "+" + item.fifthCount + "=" + item.score
+                ).join(" | ");
+
+                if (result.keyCandidates.length > 7) scoreText += " | ...";
+                if (result.selected) {
+                    scoreText += "  -> " + result.selected.name;
+                } else if (result.tied) {
+                    scoreText += "  -> Tie / hold";
+                }
+                    }
+                
+                ctx.fillText(scoreText, 800, y, 675);
+
+                ctx.strokeStyle = "#dddddd";
+                ctx.beginPath();
+                ctx.moveTo(10, y + 13);
+                ctx.lineTo(1790, y + 13);
+                ctx.stroke();
+
+// Store key-label information for each segment.
+const candidateLabelTypes = result.keyCandidates.map(item =>
+    getAutoLabelType(item.name)
+);
+
+const uniqueLabelTypes = [...new Set(candidateLabelTypes)];
+
+const labelType = result.selected
+    ? getAutoLabelType(result.selected.name)
+    : uniqueLabelTypes.length === 1
+        ? uniqueLabelTypes[0]
+        : null;
+
+        if (labelType) {
+            const minorType = result.selected &&
+                result.selected.mode === "minor" &&
+                result.selected.types.length === 1
+                    ? result.selected.types[0]
+                    : null;
+
+            estimatedKeySegments.push({
+                startTick: segment.startTick,
+                endTick: segment.endTick,
+                estKey: result.selected?.name ?? null,
+                estScaleType: minorType,
+                rootPc: result.selected?.root ?? null,
+                labelType
+            });
+        }
+    }
+
+    // Draw relative major/minor key graphs.
+    // Draw one continuous relative major/minor graph.
+    const graphTop = 172 + segments.length * 42 + 30;
+
+    const left = 100;
+    const right = 1740;
+    const plotWidth = right - left;
+
+    // Collect all beat points from all segments.
+    const graphPoints = [];
+
+    for (const item of relativeKeyGraphItems) {
+        const trend = item.trend;
+
+        for (const point of trend.points) {
+            graphPoints.push({
+                segment: item.segment,
+                trend,
+                point
+            });
+        }
+    }
+
+    graphPoints.sort((a, b) =>
+        a.point.tick - b.point.tick
+    );
+
+
+// Check whether multiple trends overlap at the same tick.
+const tickGroups = new Map();
+
+for (const item of graphPoints) {
+    const tick = item.point.tick;
+
+    if (!tickGroups.has(tick)) {
+        tickGroups.set(tick, []);
+    }
+
+    tickGroups.get(tick).push({
+        segment: item.segment,
+        major: item.trend.majorName,
+        minor: item.trend.minorName
+    });
+}
+
+    if (graphPoints.length > 0) {
+        const timelineEndTick = Math.max(
+            maxTick,
+            ...segments.map(segment => segment.endTick)
+        );
+console.log("Timeline check", {
+    maxTick,
+    timelineEndTick,
+    firstPointTick: graphPoints[0]?.point.tick
+});
+
+const totalTicks = Math.max(1, timelineEndTick);
+
+const totalBeats = Math.max(
+    1,
+    Math.ceil(totalTicks / ticksPerGraphBeat)
+);
+
+const beatWidth = plotWidth / totalBeats;
+
+// Position of each beat on the timeline.
+const xForTick = tick =>
+    left + tick / ticksPerGraphBeat * beatWidth;
+
+// Group all graph items by their actual beat.
+// This includes items from different segments.
+// Group graph items by their actual tick.
+const tickGroups = new Map();
+
+for (const item of graphPoints) {
+    const tick = item.point.tick;
+
+    if (!tickGroups.has(tick)) {
+        tickGroups.set(tick, []);
+    }
+
+    tickGroups.get(tick).push(item);
+}
+
+// Keep the actual time position.
+// Offset only items sharing exactly the same tick.
+for (const [tick, items] of tickGroups) {
+    const baseX = xForTick(tick);
+    const slotWidth = beatWidth / Math.max(1, items.length);
+
+    items.forEach((item, index) => {
+        item.graphX =
+            baseX
+            + (index - (items.length - 1) / 2)
+            * slotWidth;
+
+        item.graphBarWidth = slotWidth * 0.85;
+    });
+}
+
+// Assign a separate horizontal slot to every item in each beat.
+/*
+for (const [beatIndex, items] of beatGroups) {
+    const slotWidth = beatWidth / items.length;
+
+    items.forEach((item, slotIndex) => {
+        item.graphX =
+            left + beatIndex * beatWidth
+            + (slotIndex + 0.5) * slotWidth;
+
+        item.graphBarWidth = slotWidth * 0.85;
+    });
+}
+*/
+console.log("GRAPH PAIR CHECK",
+    relativeKeyGraphItems.map(item => ({
+        segment: item.segment,
+        major: item.trend.majorName,
+        minor: item.trend.minorName,
+        pairIndex: item.trend.pairIndex,
+        pairCount: item.trend.pairCount,
+        firstTick: item.trend.points[0]?.tick
+    }))
+);
+
+        ctx.fillStyle = "black";
+        ctx.textAlign = "left";
+        ctx.font = "bold 14px Arial";
+
+        ctx.fillText(
+            "Relative major / minor tonal-center comparison",
+            12,
+            graphTop
+        );
+
+
+        // --------------------------------
+        // Legend: pitch-class colors
+        // --------------------------------
+
+        const legendPitchClasses = Array.from(
+            { length: 12 },
+            (_, pc) => pc
+        );
+
+        const legendY = graphTop + 28;
+
+        ctx.font = "10px Arial";
+        ctx.textAlign = "left";
+        ctx.fillStyle = "black";
+
+        ctx.fillText("Pitch class:", 12, legendY);
+
+        let legendX = 100;
+
+        for (const pc of legendPitchClasses) {
+            ctx.fillStyle = col[pc];
+
+            ctx.fillRect(
+                legendX,
+                legendY - 10,
+                10,
+                10
+            );
+
+            ctx.fillStyle = "black";
+
+            const sharpName = engs1[pc];
+            const flatName = engf1[pc];
+
+            const legendText = sharpName === flatName
+                ? sharpName
+                : sharpName + ", " + flatName;
+
+            ctx.fillText(
+                legendText,
+                legendX + 12,
+                legendY
+            );
+
+            legendX += 75;
+        }
+
+        // --------------------------------
+        // Upper graph: diverging stacked bars
+        // Major = positive, Minor = negative
+        // --------------------------------
+
+        const chartTop = graphTop + 65;
+        const chartHeight = 140;
+        const centerY = chartTop + chartHeight / 2;
+        const halfHeight = chartHeight / 2;
+
+        ctx.font = "11px Arial";
+        ctx.fillStyle = "black";
+        ctx.fillText(
+            "Tonic + fifth proportions (%) (Major: positive, Minor: negative)",
+            12,
+            chartTop - 10
+        );
+
+        // Y-axis grid: +100 to -100.
+        for (let v = -100; v <= 100; v += 50) {
+            const y = centerY - v / 100 * halfHeight;
+
+            ctx.strokeStyle = v === 0
+                ? "#555555"
+                : "#dddddd";
+
+            ctx.beginPath();
+            ctx.moveTo(left, y);
+            ctx.lineTo(right, y);
+            ctx.stroke();
+
+            ctx.fillStyle = "black";
+            ctx.textAlign = "right";
+            ctx.fillText(String(v), left - 8, y + 4);
+        }
+
+
+        // Draw each beat as a diverging stacked bar.
+        // The same pitch class at the same tick is drawn only once.
+        const drawnPitchClasses = new Set();
+
+        for (const item of graphPoints) {
+            const point = item.point;
+            const trend = item.trend;
+            const x = item.graphX;
+
+            // Major tonic and fifth: positive.
+            const majorSeries = [
+                {
+                    value: point.majorTonicValue,
+                    pc: trend.majorRoot
+                },
+                {
+                    value: point.majorFifthValue,
+                    pc: (trend.majorRoot + 7) % 12
+                }
+            ];
+
+            for (const s of majorSeries) {
+                const key = item.segment + ":" + point.tick + ":major:" + s.pc;
+
+                if (s.value <= 0 || drawnPitchClasses.has(key)) continue;
+                drawnPitchClasses.add(key);
+
+                const h = s.value / 100 * halfHeight;
+
+                ctx.fillStyle = col[s.pc];
+                ctx.fillRect(
+                    x,
+                    centerY - h,
+                    item.graphBarWidth,
+                    h
+                );
+            }
+
+            // Minor tonic and fifth: negative.
+            let negativeY = centerY;
+
+            const minorSeries = [
+                {
+                    value: point.minorTonicValue,
+                    pc: trend.minorRoot
+                },
+                {
+                    value: point.minorFifthValue,
+                    pc: (trend.minorRoot + 7) % 12
+                }
+            ];
+
+            for (const s of minorSeries) {
+                const key = item.segment + ":" + point.tick + ":minor:" + s.pc;
+
+                if (s.value <= 0 || drawnPitchClasses.has(key)) continue;
+                drawnPitchClasses.add(key);
+
+                const h = s.value / 100 * halfHeight;
+
+                ctx.fillStyle = col[s.pc];
+                ctx.fillRect(
+                    x,
+                    negativeY,
+                    item.graphBarWidth,
+                    h
+                );
+
+                negativeY += h;
+            }
+        }
+
+        
+        // --------------------------------
+        // Lower graph: difference bars
+        // Difference = major - minor
+        // --------------------------------
+
+        const diffTitleY = chartTop + chartHeight + 38;
+        const diffTop = diffTitleY + 28;
+        const diffHeight = 90;
+        const diffCenterY = diffTop + diffHeight / 2;
+        const diffHalfHeight = diffHeight / 2;
+        const diffBottom = diffTop + diffHeight;
+
+        ctx.fillStyle = "black";
+        ctx.textAlign = "left";
+        ctx.font = "11px Arial";
+
+        ctx.fillText(
+            "Difference: (major tonic + fifth) - (minor tonic + fifth) (percentage points)",
+            12,
+            diffTitleY
+        );
+
+        ctx.font = "10px Arial";
+
+        ctx.fillText(
+            "Bar color: tonic pitch class of the major side (+) or minor side (-).",
+            12,
+            diffTitleY + 15
+        );
+
+        for (let v = -100; v <= 100; v += 50) {
+            const y =
+                diffCenterY - v / 100 * diffHalfHeight;
+
+            ctx.strokeStyle = v === 0
+                ? "#555555"
+                : "#dddddd";
+
+            ctx.beginPath();
+            ctx.moveTo(left, y);
+            ctx.lineTo(right, y);
+            ctx.stroke();
+
+            ctx.fillStyle = "black";
+            ctx.textAlign = "right";
+            ctx.fillText(String(v), left - 8, y + 4);
+        }
+
+        // Draw difference bars.
+            for (const item of graphPoints) {
+                const point = item.point;
+                const trend = item.trend;
+
+                const x = item.graphX;
+                const value = point.difference;
+                
+            if (value === 0) continue;
+
+            const h =
+                Math.abs(value) / 100 * diffHalfHeight;
+
+            // Positive: major tonic color.
+            // Negative: minor tonic color.
+
+            ctx.fillStyle = value > 0
+                ? col[trend.majorRoot]
+                : col[trend.minorRoot];
+
+            if (value > 0) {
+                ctx.fillRect(
+                    x,
+                    diffCenterY - h,
+                    item.graphBarWidth,
+                    h
+                );
+            } else {
+                ctx.fillRect(
+                    x,
+                    diffCenterY,
+                    item.graphBarWidth,
+                    h
+                );
+            }
+        }
+
+        // --------------------------------
+        // Beat numbers and bar numbers
+        // --------------------------------
+
+        const beatLabelY = diffBottom + 17;
+        const barLabelY = diffBottom + 34;
+
+        ctx.font = "9px Arial";
+        ctx.textAlign = "center";
+        ctx.fillStyle = "black";
+
+        const lastBeatIndex = Math.floor(
+            totalTicks / ticksPerGraphBeat
+        );
+
+        for (let beatIndex = 0; beatIndex <= lastBeatIndex; beatIndex++) {
+            const tick = beatIndex * ticksPerGraphBeat;
+            const x = xForTick(tick);
+
+            if (x < left || x > right) continue;
+/*
+            // Beat number.
+            ctx.fillText(
+                String(beatIndex + 1),
+                x,
+                beatLabelY
+            );
+*/
+            // Bar number at the beginning of each measure.
+            if (tick % ticksPerMeasure === 0) {
+
+                // Beat number.
+                ctx.fillText(
+                    String(beatIndex + 1),
+                    x,
+                    beatLabelY
+                );
+
+                const barNumber =
+                    Math.floor(tick / ticksPerMeasure) + 1;
+
+                ctx.fillText(
+                    String(barNumber),
+                    x,
+                    barLabelY
+                );
+            }
+        }
+
+        // --------------------------------
+        // Measure boundary lines
+        // --------------------------------
+
+        for (
+            let tick = 0;
+            tick <= totalTicks;
+            tick += ticksPerMeasure
+        ) {
+            const x = xForTick(tick);
+
+            ctx.strokeStyle = "#bbbbbb";
+            ctx.lineWidth = 1;
+
+            ctx.beginPath();
+            ctx.moveTo(x, chartTop);
+            ctx.lineTo(x, diffBottom);
+            ctx.stroke();
+        }
+
+        // --------------------------------
+        // Segment boundary lines
+        // --------------------------------
+        for (let i = 1; i < segments.length; i++) {
+            const segment = segments[i];
+
+            // Find the previous graph point.
+            const previousPoint = graphPoints
+                .map(item => item.point)
+                .filter(point => point.tick < segment.startTick)
+                .reduce(
+                    (previous, point) =>
+                        !previous || point.tick > previous.tick
+                            ? point
+                            : previous,
+                    null
+                );
+
+            // Place the boundary at the new segment's start.
+            const x = xForTick(segment.startTick);
+
+            ctx.save();
+
+            ctx.strokeStyle = "#555555";
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 3]);
+
+            // Upper graph
+            ctx.beginPath();
+            ctx.moveTo(x, centerY - halfHeight);
+            ctx.lineTo(x, centerY + halfHeight);
+            ctx.stroke();
+
+            // Lower graph
+            ctx.beginPath();
+            ctx.moveTo(x, diffTitleY + 8);
+            ctx.lineTo(x, diffBottom);
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        // Axis labels.
+        ctx.font = "10px Arial";
+        ctx.textAlign = "left";
+        ctx.fillStyle = "black";
+
+        ctx.fillText("Beat", left - 35, beatLabelY);
+        ctx.fillText("Bar", left - 35, barLabelY);
+
+        ctx.lineWidth = 1;
+    }
+    
+    
+    if (segments.length === 0) {
+        ctx.font = "14px Arial";
+        ctx.fillText("No MIDI note events were found.", 12, 172);
+    }
+}
+
+function keyEstimation() {
+    keyEstimationStage12();
+}
+
+function keyEstimationLegacy(){
 
     estimatedMeasureKeys = [];
 
@@ -12376,7 +14800,8 @@ function keyEstimation(){
 
     for (const note of scoreData) {
 
-        const measure = getMeasureIndex(note.start);
+        const measure =
+            Math.floor(note.start / ticksPerMeasure);
 
         const pc = note.midi % 12;
 
@@ -12403,10 +14828,38 @@ for (const note of scoreData) {
     }
 }
 
-const mscnt = getMeasureIndex(lastStart) + 1;
+const mscnt = Math.floor(lastStart / ticksPerMeasure) + 1;
 
 // Reserve enough vertical space before any drawing takes place.
 canvas.height = Math.max(4000, 3000 + mscnt * 180);
+
+//========================================================
+// Merge a very short final measure into the previous measure
+//========================================================
+
+const lastMeasureIndex = mscnt - 1;
+const minNotesForKeyEstimation = 3;
+
+if (
+    lastMeasureIndex > 0 &&
+    measurePc[lastMeasureIndex] &&
+    measurePc[lastMeasureIndex].count > 0 &&
+    measurePc[lastMeasureIndex].count < minNotesForKeyEstimation &&
+    measurePc[lastMeasureIndex - 1]
+) {
+    const lastMeasure = measurePc[lastMeasureIndex];
+    const previousMeasure = measurePc[lastMeasureIndex - 1];
+
+    // Merge the final measure's notes into the previous measure.
+    for (let pc = 0; pc < 12; pc++) {
+        previousMeasure.pc[pc] += lastMeasure.pc[pc];
+    }
+
+    previousMeasure.count += lastMeasure.count;
+
+    // Mark the final measure to inherit the previous measure's key.
+    lastMeasure.inheritedFromPrevious = true;
+}
 
 //========================================================
 // Analyze melodic direction by MIDI channel
@@ -12443,8 +14896,12 @@ for (const channel in notesByChannel) {
         directionalNotes.push({
             prevMidi: prev.midi,
             currMidi: curr.midi,
-            prevMeasure: getMeasureIndex(prev.start),
-            currMeasure: getMeasureIndex(curr.start),
+            prevMeasure: Math.floor(
+                prev.start / ticksPerMeasure
+            ),
+            currMeasure: Math.floor(
+                curr.start / ticksPerMeasure
+            ),
             direction: curr.midi > prev.midi ? 1 : -1,
             channel: Number(channel)
         });
@@ -12475,13 +14932,11 @@ ctx.fillText("Measure",0,40);
 ctx.fillText("Estimated Key",700,40);
 
 for(let i=0; i<mscnt; i++){
-    if (measureOffsetTicks > 0 && i === 0) continue;
-    const displayMeasure = measureOffsetTicks > 0 ? i : i + 1;
-    if (displayMeasure >= 10){
-        ctx.fillText(displayMeasure, 0, 50+i*10);
-    } else {
-        ctx.fillText(displayMeasure, 5, 50+i*10);
-    }
+	if (i+1>=10){
+		ctx.fillText(i+1, 0, 50+i*10);
+	}else{	
+		ctx.fillText(i+1, 5, 50+i*10);
+	}
 }
 
 for(let k=0;k<=11;k++){
@@ -12493,7 +14948,7 @@ for(let k=0;k<=11;k++){
 
 for (const note of scoreData) {
 
-	const y = Math.floor(40 + getMeasurePosition(note.start) * 10);
+	const y = Math.floor(40 + note.start / ticksPerMeasure * 10);
     const pc = note.midi % 12;
 	ctx.fillStyle=workingColor.pc[pc];
 	ctx.fillRect(100 + Number(pc * 50), y, 50, 1);
@@ -12509,12 +14964,10 @@ ctx.fillText("Count",50,90+mscnt*10);
 ctx.fillText("Estimated Key",700,90+mscnt*10);
 
 for (let i = 0; i < mscnt; i++) {
-    if (measureOffsetTicks > 0 && i === 0) continue;
-    const displayMeasure = measureOffsetTicks > 0 ? i : i + 1;
     const y = 100 + mscnt * 10 + 46 * i;
 
     ctx.fillStyle = "black";
-    ctx.fillText(displayMeasure, displayMeasure >= 10 ? 0 : 5, y);
+    ctx.fillText(i + 1, i + 1 >= 10 ? 0 : 5, y);
 }
 /*
 for (let i=0; i<mscnt; i++){
@@ -13143,7 +15596,7 @@ measurePc[i].estScaleType = measurePc[i].pairs
 		ctx.textAlign = "right";		
 		// Measure number (shown only for the first pair).
 		if (pair === measurePc[i].pairs[0]) {
-			ctx.fillText(measureOffsetTicks > 0 ? i : i + 1, 10, ry);
+			ctx.fillText(i + 1, 10, ry);
 		}
 
         // Show the major key / relative minor pair in Part 3's second column.
@@ -13160,23 +15613,36 @@ measurePc[i].estScaleType = measurePc[i].pairs
 
         let pairKey = "";
 
-        pairKey = pair.selected
-            .filter(k =>
-                k.point > 0 &&
-                selectedNames.includes(k.key.name)
-            )
-            .map(k => {
-                const name = k.key.name;
-                if (k.key.mode !== "minor") {
-                    return name;
+        if (measurePc[i].inheritedFromPrevious) {
+            // Show only the previous measure's estimated key.
+            if (pair === measurePc[i].pairs[0]) {
+                const previous = measurePc[i - 1];
+                if (previous?.estKey) {
+                    const key = previous.estKey.split(" / ")[0];
+                    pairKey = key.endsWith("m") && previous.estScaleType
+                        ? key + "(" + previous.estScaleType + ")"
+                        : key;
                 }
-                const type = measurePc[i].scale[k.key.root][2];
-                return name + "(" + type + ")";
-            })
-            .filter((name, index, array) =>
-                array.indexOf(name) === index
-            )
-            .join(" / ");
+            }
+        } else {
+            pairKey = pair.selected
+                .filter(k =>
+                    k.point > 0 &&
+                    selectedNames.includes(k.key.name)
+                )
+                .map(k => {
+                    const name = k.key.name;
+                    if (k.key.mode !== "minor") {
+                        return name;
+                    }
+                    const type = measurePc[i].scale[k.key.root][2];
+                    return name + "(" + type + ")";
+                })
+                .filter((name, index, array) =>
+                    array.indexOf(name) === index
+                )
+                .join(" / ");
+        }
 
         ctx.textAlign = "left";
         ctx.fillText(pairKey, 710, ry);
@@ -13338,6 +15804,58 @@ measurePc[i].estScaleType = measurePc[i].pairs
 }
 
 //========================================================
+// Inherit the key of the previous measure when necessary
+//========================================================
+
+for (let i = 0; i < measurePc.length; i++) {
+
+    if (!measurePc[i]?.inheritedFromPrevious) continue;
+
+    const previous = measurePc[i - 1];
+    const current = measurePc[i];
+
+    if (!previous?.estKey) continue;
+
+    // Inherit the previous measure's key and scale type.
+    current.estKey = previous.estKey;
+    current.estScaleType = previous.estScaleType;
+
+    estimatedMeasureKeys[i] = {
+        ...estimatedMeasureKeys[i - 1]
+    };
+
+    estimatedMeasureLabelTypes[i] =
+        estimatedMeasureLabelTypes[i - 1];
+
+    // Do not let the unreliable original estimate
+    // contribute to the overall key score.
+    current.estKeyPoints = [];
+
+    // Refresh the displayed key labels.
+    const isMinor = current.estKey
+        .split(" / ")
+        .some(key => key.endsWith("m"));
+
+    const displayKey = isMinor && current.estScaleType
+        ? current.estKey + " (" + current.estScaleType + ")"
+        : current.estKey;
+
+    ctx.fillStyle = "white";
+    ctx.fillRect(700, 41 + 10 * i, 400, 10);
+    ctx.fillRect(700, 91 + mscnt * 10 + 46 * i, 400, 30);
+
+    ctx.fillStyle = "black";
+    ctx.textAlign = "left";
+    ctx.fillText(displayKey, 710, 50 + 10 * i);
+    ctx.textAlign = "left";
+    ctx.fillText(
+        displayKey,
+        710,
+        100 + mscnt * 10 + 46 * i + 10
+    );
+}
+
+//========================================================
 // Select the maximum scale by S first.
 // For Minor(N), compare parallel major/minor by T.
 // Whole-song estimation is calculated independently from all notes.
@@ -13400,34 +15918,15 @@ const notesByMeasureForKey = Array.from(
 );
 
 for (const note of scoreData) {
-    const measureIndex = getMeasureIndex(note.start);
+    let measureIndex = Math.floor(note.start / ticksPerMeasure);
+    // Notes from a merged short final measure belong to the previous
+    // effective measure for scale-membership evaluation as well.
+    if (measurePc[measureIndex]?.inheritedFromPrevious) {
+        measureIndex--;
+    }
     if (notesByMeasureForKey[measureIndex]) {
         notesByMeasureForKey[measureIndex].push(note);
     }
-}
-
-// Treat an incomplete opening pickup and the following complete measure
-// as one key-evaluation unit. Keep the physical MIDI measure boundaries
-// unchanged for the score display and playback.
-if (
-    measureOffsetTicks > 0 &&
-    measurePc[0]?.count > 0 &&
-    measurePc[1]?.count > 0
-) {
-    const openingMeasure = measurePc[0];
-    const followingMeasure = measurePc[1];
-
-    for (let pc = 0; pc < 12; pc++) {
-        openingMeasure.pc[pc] += followingMeasure.pc[pc];
-    }
-    openingMeasure.count += followingMeasure.count;
-    openingMeasure.combinedWithNext = true;
-    followingMeasure.keyGroupDuplicate = true;
-
-    notesByMeasureForKey[0] = [
-        ...notesByMeasureForKey[0],
-        ...notesByMeasureForKey[1]
-    ];
 }
 
 function getMinorDegreeEvidence(notes, root) {
@@ -13588,7 +16087,46 @@ function getScaleCoverageCount(notes, root, mode, scaleType) {
 
 for (let i = 0; i < mscnt; i++) {
     const current = measurePc[i];
-    if (!current || current.count === 0 || current.keyGroupDuplicate) continue;
+    if (!current || current.count === 0) continue;
+
+    if (current.inheritedFromPrevious) {
+        const previous = measurePc[i - 1];
+        if (previous?.selectedCandidates) {
+            current.selectedCandidates = previous.selectedCandidates;
+            current.evaluationCandidates = previous.evaluationCandidates || previous.selectedCandidates;
+            current.candidateScores = [];
+            current.estKey = previous.estKey;
+            current.estScaleType = previous.estScaleType;
+            current.estKeyPoints = [];
+
+            estimatedMeasureKeys[i] = {
+                ...estimatedMeasureKeys[i - 1]
+            };
+            estimatedMeasureLabelTypes[i] =
+                estimatedMeasureLabelTypes[i - 1];
+
+            const inheritedDisplay = current.selectedCandidates
+                .map(candidate => candidate.label)
+                .join(' / ');
+
+            ctx.fillStyle = 'white';
+            ctx.fillRect(700, 41 + 10 * i, 500, 10);
+            ctx.fillRect(
+                700,
+                91 + mscnt * 10 + 46 * i,
+                500,
+                30
+            );
+            ctx.fillStyle = 'black';
+            ctx.fillText(inheritedDisplay, 710, 50 + 10 * i);
+            ctx.fillText(
+                inheritedDisplay,
+                710,
+                100 + mscnt * 10 + 46 * i + 10
+            );
+        }
+        continue;
+    }
 
     const notes = notesByMeasureForKey[i] || [];
     const totalNotes = current.count;
@@ -13610,12 +16148,9 @@ for (let i = 0; i < mscnt; i++) {
         const fifthCount = current.pc[(root + 7) % 12];
         const tonicFifthCount = tonicCount + fifthCount;
         const scaleRatio = scaleCount / totalNotes; // O
-        const scaleCoverageCount =
-            getScaleCoverageCount(notes, root, 'major', null);
-        const scaleCoverageRatio = scaleCoverageCount / 7; // S
         const tonicRatio = tonicCount / totalNotes; // T1
-        const fifthRatio = fifthCount / totalNotes; // T5
-        const tonicFifthRatio = tonicRatio + fifthRatio; // T = T1 + T5
+        const fifthRatio = fifthCount / totalNotes; // D5
+        const tonicFifthRatio = tonicRatio + fifthRatio; // P5 = T1 + D5
 
         candidates.push({
             id: `major:${root}`,
@@ -13625,8 +16160,6 @@ for (let i = 0; i < mscnt; i++) {
             baseName: engf1[root] + 'M',
             label: engf1[root] + 'M',
             scaleRatio,
-            scaleCoverageCount,
-            scaleCoverageRatio,
             tonicCount,
             fifthCount,
             tonicFifthCount,
@@ -13640,16 +16173,6 @@ for (let i = 0; i < mscnt; i++) {
     for (let root = 0; root < 12; root++) {
         for (const scaleType of ['N', 'H', 'M']) {
             let scaleCount = 0;
-
-            // Harmonic minor (H) is considered only when its characteristic
-            // raised seventh is actually present in this key-analysis unit.
-            // Without that note, retain natural minor (N) as the candidate.
-            if (
-                scaleType === 'H' &&
-                current.pc[(root + 11) % 12] === 0
-            ) {
-                continue;
-            }
 
             if (scaleType === 'M') {
                 // M is a candidate only when both characteristic raised
@@ -13678,12 +16201,9 @@ for (let i = 0; i < mscnt; i++) {
             const fifthCount = current.pc[(root + 7) % 12];
             const tonicFifthCount = tonicCount + fifthCount;
             const scaleRatio = scaleCount / totalNotes; // O
-            const scaleCoverageCount =
-                getScaleCoverageCount(notes, root, 'minor', scaleType);
-            const scaleCoverageRatio = scaleCoverageCount / 7; // S
             const tonicRatio = tonicCount / totalNotes; // T1
-            const fifthRatio = fifthCount / totalNotes; // T5
-            const tonicFifthRatio = tonicRatio + fifthRatio; // T = T1 + T5
+            const fifthRatio = fifthCount / totalNotes; // D5
+            const tonicFifthRatio = tonicRatio + fifthRatio; // P5 = T1 + D5
             const baseName = engMnr1[root] + 'm';
             const degreeEvidence = getMinorDegreeEvidence(notes, root);
 
@@ -13695,15 +16215,13 @@ for (let i = 0; i < mscnt; i++) {
                 baseName,
                 label: `${baseName}(${scaleType})`,
                 scaleRatio,
-                scaleCoverageCount,
-                scaleCoverageRatio,
                 tonicCount,
                 fifthCount,
                 tonicFifthCount,
                 tonicRatio,
                 fifthRatio,
                 tonicFifthRatio,
-                sixthNaturalRatio: degreeEvidence.sixthNatural / totalNotes,
+                    sixthNaturalRatio: degreeEvidence.sixthNatural / totalNotes,
                 sixthRaisedRatio: degreeEvidence.sixthRaised / totalNotes,
                 seventhNaturalRatio: degreeEvidence.seventhNatural / totalNotes,
                 seventhRaisedRatio: degreeEvidence.seventhRaised / totalNotes,
@@ -13715,14 +16233,14 @@ for (let i = 0; i < mscnt; i++) {
         }
 
         // Keep the displayed M membership count direction-aware.
-        if (!current.combinedWithNext && current.scale?.[root]?.[3]) {
+        if (current.scale?.[root]?.[3]) {
             current.scale[root][3].scaleMemberM =
                 getMelodicMinorMemberCount(notes, root);
         }
     }
 
-    // Keep the independent S, O, and T values for every candidate key.
-    // The current key-selection procedure below is retained provisionally.
+    // Keep the candidate metrics used by the key-selection procedure.
+    // S (scale pitch-class coverage) has been removed from estimation.
     current.allCandidateScores = candidates;
 
     // Evaluate every candidate key using the same criteria, regardless of
@@ -13730,7 +16248,9 @@ for (let i = 0; i < mscnt; i++) {
     const eligibleCandidates = candidates;
     let selectedCandidates = [];
 
-    // Compare candidates in the agreed order: O, then S, then T.
+    // Compare candidates by O, then P5.
+    // Use T1 only as the final tie-breaker when both are equal.
+    // T1 is not multiplied into any of the existing scores.
     const tolerance = 1e-12;
 
     const maxO = Math.max(...eligibleCandidates.map(candidate => candidate.scaleRatio));
@@ -13738,19 +16258,18 @@ for (let i = 0; i < mscnt; i++) {
         Math.abs(candidate.scaleRatio - maxO) <= tolerance
     );
 
-    const maxS = Math.max(...bestO.map(candidate => candidate.scaleCoverageRatio));
-    const bestOS = bestO.filter(candidate =>
-        Math.abs(candidate.scaleCoverageRatio - maxS) <= tolerance
+    const maxP5 = Math.max(...bestO.map(candidate => candidate.tonicFifthRatio));
+    const bestOP5 = bestO.filter(candidate =>
+        Math.abs(candidate.tonicFifthRatio - maxP5) <= tolerance
     );
 
-    const maxT = Math.max(...bestOS.map(candidate => candidate.tonicFifthRatio));
-    selectedCandidates = bestOS.filter(candidate =>
-        Math.abs(candidate.tonicFifthRatio - maxT) <= tolerance
+    const maxT1 = Math.max(...bestOP5.map(candidate => candidate.tonicRatio));
+    selectedCandidates = bestOP5.filter(candidate =>
+        Math.abs(candidate.tonicRatio - maxT1) <= tolerance
     );
 
     // When both H and M satisfy the criteria for the same minor root,
     // prefer M because its melodic-direction requirements are stricter.
-    // H itself is eligible only when the raised seventh is present.
     const selectedMelodicRoots = new Set(
         selectedCandidates
             .filter(candidate => candidate.mode === 'minor' && candidate.scaleType === 'M')
@@ -13838,11 +16357,6 @@ for (let i = 0; i < mscnt; i++) {
 
     estimatedMeasureLabelTypes[i] = getAutoLabelType(primary.baseName);
 
-    if (current.combinedWithNext) {
-        estimatedMeasureKeys[i + 1] = { ...estimatedMeasureKeys[i] };
-        estimatedMeasureLabelTypes[i + 1] = estimatedMeasureLabelTypes[i];
-    }
-
     const displayKey = current.selectedCandidates
         .map(candidate => candidate.label)
         .join(' / ');
@@ -13867,117 +16381,71 @@ for (let i = 0; i < mscnt; i++) {
     );
 }
 
-// Special handling for a terminal measure that contains only one
-// pitch class repeated across different octaves. In this case, use the
-// preceding non-empty measure's estimated mode as auxiliary evidence,
-// while taking the terminal pitch class as the tonic.
-let terminalMeasureIndex = -1;
-for (let i = mscnt - 1; i >= 0; i--) {
-    if (
-        measurePc[i] &&
-        measurePc[i].count > 0 &&
-        !measurePc[i].keyGroupDuplicate
-    ) {
-        terminalMeasureIndex = i;
-        break;
-    }
-}
+// If the final measure contains only one pitch class, use the
+// previous measure's key to resolve its otherwise ambiguous mode.
+// Apply this only when the previous key has the same tonic.
+const finalMeasureIndex = mscnt - 1;
+if (finalMeasureIndex > 0) {
+    const finalMeasure = measurePc[finalMeasureIndex];
+    const previousMeasure = measurePc[finalMeasureIndex - 1];
 
-if (terminalMeasureIndex >= 0) {
-    const terminalNotes = notesByMeasureForKey[terminalMeasureIndex] || [];
-    const terminalMidiValues = [...new Set(terminalNotes.map(note => note.midi))];
-    const terminalPitchClasses = [...new Set(terminalNotes.map(note => note.midi % 12))];
-
-    const isSinglePitchClassAcrossOctaves =
-        terminalNotes.length >= 2 &&
-        terminalPitchClasses.length === 1 &&
-        terminalMidiValues.length >= 2;
-
-    let precedingMeasureIndex = -1;
-    for (let i = terminalMeasureIndex - 1; i >= 0; i--) {
-        if (
-            measurePc[i] &&
-            measurePc[i].count > 0 &&
-            !measurePc[i].keyGroupDuplicate
-        ) {
-            precedingMeasureIndex = i;
-            break;
+    if (finalMeasure && previousMeasure && finalMeasure.count > 0) {
+        const finalPitchClasses = [];
+        for (let pc = 0; pc < 12; pc++) {
+            if (finalMeasure.pc[pc] > 0) finalPitchClasses.push(pc);
         }
-    }
 
-    if (isSinglePitchClassAcrossOctaves && precedingMeasureIndex >= 0) {
-        const precedingCandidates =
-            measurePc[precedingMeasureIndex].selectedCandidates || [];
-        const precedingModes = [...new Set(
-            precedingCandidates.map(candidate => candidate.mode)
-        )];
+        const previousCandidates = previousMeasure.selectedCandidates || [];
+        const previousPrimary = previousCandidates[0];
 
-        // Apply the rule only when the preceding measure gives an
-        // unambiguous major/minor mode.
-        if (precedingModes.length === 1) {
-            const terminalRoot = terminalPitchClasses[0];
-            const inferredMode = precedingModes[0];
-            const allCandidates =
-                measurePc[terminalMeasureIndex].allCandidateScores || [];
+        if (
+            finalPitchClasses.length === 1 &&
+            previousPrimary &&
+            previousPrimary.root === finalPitchClasses[0]
+        ) {
+            const inheritedCandidates = previousCandidates.filter(candidate =>
+                candidate.root === finalPitchClasses[0]
+            );
 
-            let inferredCandidate = null;
-            if (inferredMode === 'major') {
-                inferredCandidate = allCandidates.find(candidate =>
-                    candidate.mode === 'major' && candidate.root === terminalRoot
-                ) || null;
-            } else {
-                const precedingMinorTypes = [...new Set(
-                    precedingCandidates
-                        .filter(candidate => candidate.mode === 'minor')
-                        .map(candidate => candidate.scaleType)
-                )];
-                inferredCandidate = allCandidates.find(candidate =>
-                    candidate.mode === 'minor' &&
-                    candidate.root === terminalRoot &&
-                    precedingMinorTypes.includes(candidate.scaleType)
-                ) || allCandidates.find(candidate =>
-                    candidate.mode === 'minor' &&
-                    candidate.root === terminalRoot
-                ) || null;
-            }
+            if (inheritedCandidates.length > 0) {
+                finalMeasure.selectedCandidates = inheritedCandidates.map(candidate => ({
+                    ...candidate
+                }));
+                finalMeasure.evaluationCandidates = finalMeasure.selectedCandidates;
+                finalMeasure.candidateScores = [];
+                finalMeasure.estKey = previousMeasure.estKey;
+                finalMeasure.estScaleType = previousMeasure.estScaleType;
+                finalMeasure.estKeyPoints = [];
+                finalMeasure.inheritedFinalModeFromPrevious = true;
 
-            if (inferredCandidate) {
-                const terminalMeasure = measurePc[terminalMeasureIndex];
-                terminalMeasure.selectedCandidates = [inferredCandidate];
-                terminalMeasure.evaluationCandidates = [inferredCandidate];
-                terminalMeasure.candidateScores = [inferredCandidate];
-                terminalMeasure.estKey = inferredCandidate.baseName;
-                terminalMeasure.estScaleType = inferredCandidate.scaleType || '';
-                terminalMeasure.estKeyPoints = [[
-                    inferredCandidate.label,
-                    inferredCandidate.tonicFifthRatio
-                ]];
-
-                estimatedMeasureKeys[terminalMeasureIndex] = {
-                    estKey: inferredCandidate.baseName,
-                    estScaleType: inferredCandidate.scaleType,
-                    rootPc: inferredCandidate.root,
-                    mode: inferredCandidate.mode
+                const inheritedPrimary = finalMeasure.selectedCandidates[0];
+                estimatedMeasureKeys[finalMeasureIndex] = {
+                    estKey: inheritedPrimary.baseName,
+                    estScaleType: inheritedPrimary.scaleType,
+                    rootPc: inheritedPrimary.root,
+                    mode: inheritedPrimary.mode
                 };
-                estimatedMeasureLabelTypes[terminalMeasureIndex] =
-                    getAutoLabelType(inferredCandidate.baseName);
+                estimatedMeasureLabelTypes[finalMeasureIndex] =
+                    estimatedMeasureLabelTypes[finalMeasureIndex - 1];
 
-                const displayKey = inferredCandidate.label;
+                const inheritedDisplay = finalMeasure.selectedCandidates
+                    .map(candidate => candidate.label)
+                    .join(' / ');
                 ctx.fillStyle = 'white';
-                ctx.fillRect(700, 41 + 10 * terminalMeasureIndex, 500, 10);
+                ctx.fillRect(700, 41 + 10 * finalMeasureIndex, 500, 10);
                 ctx.fillRect(
                     700,
-                    91 + mscnt * 10 + 46 * terminalMeasureIndex,
+                    91 + mscnt * 10 + 46 * finalMeasureIndex,
                     500,
                     30
                 );
                 ctx.fillStyle = 'black';
                 ctx.textAlign = 'left';
-                ctx.fillText(displayKey, 710, 50 + 10 * terminalMeasureIndex);
+                ctx.fillText(inheritedDisplay, 710, 50 + 10 * finalMeasureIndex);
                 ctx.fillText(
-                    displayKey,
+                    inheritedDisplay,
                     710,
-                    100 + mscnt * 10 + 46 * terminalMeasureIndex + 10
+                    100 + mscnt * 10 + 46 * finalMeasureIndex + 10
                 );
             }
         }
@@ -13985,14 +16453,14 @@ if (terminalMeasureIndex >= 0) {
 }
 
 // Rebuild Part 3 comparison rows from the same candidates used by
-// the current O/S/T evaluation. This keeps the displayed key pairs
+// the current O/P5/T1 evaluation. This keeps the displayed key pairs
 // consistent with the actual estimation candidates.
 const oldPart3RowCount = row;
 const part3DisplayRows = [];
 
 for (let i = 0; i < mscnt; i++) {
     const current = measurePc[i];
-    if (!current || current.count === 0 || current.keyGroupDuplicate) continue;
+    if (!current || current.count === 0) continue;
 
     const candidates = current.evaluationCandidates?.length
         ? current.evaluationCandidates
@@ -14045,11 +16513,19 @@ for (let i = 0; i < mscnt; i++) {
             .map(candidate => candidate.label)
             .filter((label, index, labels) => labels.indexOf(label) === index);
 
-        const estimatedLabel = selectedLabels.join(" / ");
+        let estimatedLabel = selectedLabels.join(" / ");
+        if (current.inheritedFromPrevious && !estimatedLabel) {
+            const previous = measurePc[i - 1];
+            if (previous?.estKey) {
+                const inheritedKey = previous.estKey.split(" / ")[0];
+                estimatedLabel = inheritedKey.endsWith("m") && previous.estScaleType
+                    ? inheritedKey + "(" + previous.estScaleType + ")"
+                    : inheritedKey;
+            }
+        }
 
         part3DisplayRows.push({
             measureIndex: i,
-            measureLabel: current.combinedWithNext ? '1' : String(measureOffsetTicks > 0 ? i : i + 1),
             major: pair.major,
             minor: pair.minor,
             estimatedLabel
@@ -14067,18 +16543,18 @@ ctx.fillRect(
 );
 
 let rebuiltRow = 0;
-let previousMeasureIndex = '';
+let previousMeasureIndex = -1;
 
 for (const displayRow of part3DisplayRows) {
-    const { measureLabel, major, minor, estimatedLabel } = displayRow;
+    const { measureIndex, major, minor, estimatedLabel } = displayRow;
     const y = part3BaseY + 10 + 10 * rebuiltRow;
     const textY = y + 10;
 
     ctx.textAlign = "right";
-    if (measureLabel !== previousMeasureIndex) {
+    if (measureIndex !== previousMeasureIndex) {
         ctx.fillStyle = "black";
-        ctx.fillText(measureLabel, 10, textY);
-        previousMeasureIndex = measureLabel;
+        ctx.fillText(measureIndex + 1, 10, textY);
+        previousMeasureIndex = measureIndex;
     }
 
     ctx.textAlign = "left";
@@ -14140,7 +16616,7 @@ const candidateRows = [];
 
 for (let i = 0; i < mscnt; i++) {
     const current = measurePc[i];
-    if (!current || current.count === 0 || current.keyGroupDuplicate) continue;
+    if (!current || current.count === 0) continue;
 
     const displayCandidates = current.evaluationCandidates?.length
         ? current.evaluationCandidates
@@ -14155,7 +16631,7 @@ for (let i = 0; i < mscnt; i++) {
             : engf1[(candidate.root + 3) % 12] + 'M';
 
         candidateRows.push({
-            measure: current.combinedWithNext ? '1' : String(measureOffsetTicks > 0 ? i : i + 1),
+            measure: i + 1,
             candidate,
             parallelKey,
             isSelected
@@ -14193,7 +16669,7 @@ ctx.fillStyle = 'black';
 ctx.textAlign = 'left';
 
 ctx.fillText(
-    'Key-analysis units: candidate keys and relative keys (opening pickup combined)',
+    'Per-measure key evaluation: candidate keys and relative keys',
     10,
     perMeasureTableTop + 18
 );
@@ -14201,13 +16677,13 @@ ctx.fillText('Measure', 10, perMeasureTableTop + 42);
 ctx.fillText('Candidate key', 90, perMeasureTableTop + 42);
 ctx.fillText('Relative key', 260, perMeasureTableTop + 42);
 
-// Use explicit metric names and keep MK clear of the minor-degree columns.
+// Show K1 together with its component metrics.
 ctx.textAlign = 'right';
-ctx.fillText('K', 400, perMeasureTableTop + 42);
-ctx.fillText('SM', 490, perMeasureTableTop + 42);
-ctx.fillText('T1', 570, perMeasureTableTop + 42);
-ctx.fillText('D5', 650, perMeasureTableTop + 42);
-ctx.fillText('T1+D5', 730, perMeasureTableTop + 42);
+ctx.fillText('K1', 700, perMeasureTableTop + 42);
+ctx.fillText('SM', 425, perMeasureTableTop + 42);
+ctx.fillText('T1', 490, perMeasureTableTop + 42);
+ctx.fillText('D5', 555, perMeasureTableTop + 42);
+ctx.fillText('P5', 620, perMeasureTableTop + 42);
 ctx.fillText('6th N', 850, perMeasureTableTop + 42);
 ctx.fillText('6th #', 910, perMeasureTableTop + 42);
 ctx.fillText('7th N', 970, perMeasureTableTop + 42);
@@ -14217,7 +16693,7 @@ ctx.fillText('6th N Dn', 1150, perMeasureTableTop + 42);
 ctx.fillText('7th # Up', 1220, perMeasureTableTop + 42);
 ctx.fillText('7th N Dn', 1280, perMeasureTableTop + 42);
 ctx.textAlign = 'left';
-ctx.fillText('MK', 770, perMeasureTableTop + 42);
+ctx.fillText('MK', 785, perMeasureTableTop + 42);
 
 for (let rowIndex = 0; rowIndex < candidateRows.length; rowIndex++) {
     const row = candidateRows[rowIndex];
@@ -14250,31 +16726,15 @@ for (let rowIndex = 0; rowIndex < candidateRows.length; rowIndex++) {
     ctx.textAlign = 'right';
     ctx.fillText(
         (candidate.scaleRatio * candidate.tonicFifthRatio * 100).toFixed(2),
-        400,
+        700,
         y
     );
-    ctx.fillText(
-        (candidate.scaleRatio * 100).toFixed(2),
-        490,
-        y
-    );
-    ctx.fillText(
-        (candidate.tonicRatio * 100).toFixed(2),
-        570,
-        y
-    );
-    ctx.fillText(
-        (candidate.fifthRatio * 100).toFixed(2),
-        650,
-        y
-    );
-    ctx.fillText(
-        (candidate.tonicFifthRatio * 100).toFixed(2),
-        730,
-        y
-    );
+    ctx.fillText((candidate.scaleRatio * 100).toFixed(2), 425, y);
+    ctx.fillText((candidate.tonicRatio * 100).toFixed(2), 490, y);
+    ctx.fillText((candidate.fifthRatio * 100).toFixed(2), 555, y);
+    ctx.fillText((candidate.tonicFifthRatio * 100).toFixed(2), 620, y);
     ctx.textAlign = 'left';
-    ctx.fillText(row.isSelected ? 'S' : '', 770, y);
+    ctx.fillText(row.isSelected ? 'S' : '', 785, y);
 
     // Natural/raised minor degrees and their characteristic directions.
     // All ratios use the total note count in this measure as denominator.
@@ -14310,29 +16770,29 @@ const explanationLineHeight = 18;
 const explanationLines = [
     'Key Estimation Process',
     'MK = Measure Key: this candidate is selected for the measure.',
-    'K = SM × (T1+D5): scale-member ratio multiplied by the combined tonic and fifth ratio.',
     'SM = Scale-member ratio: notes belonging to the candidate scale / all notes × 100.',
     'T1 = tonic ratio: 1st-degree notes / all notes × 100.',
     'D5 = dominant ratio: 5th-degree notes / all notes × 100.',
-    'T1+D5 = combined 1st- and 5th-degree ratio.',
+    'P5 = T1 + D5: combined tonic and perfect-fifth note ratio.',
+    'K1 = SM × P5.',
     '6th N / 6th # = natural / raised 6th-degree note ratios; 7th N / 7th # = natural / raised 7th-degree note ratios.',
     '6th # Up / 7th # Up = raised 6th / 7th notes with ascending melodic evidence.',
     '6th N Dn / 7th N Dn = natural 6th / 7th notes with descending melodic evidence.',
-    'All six degree ratios are calculated using the total number of notes in the key-analysis unit as the denominator.',
-    '1. Rank candidates by SM (highest), then T1+D5 (highest). Keep ties.',
-    '2. A harmonic-minor (H) candidate requires its raised 7th-degree note to appear; otherwise use natural minor (N).',
-    '3. A melodic-minor (M) candidate requires ascending evidence for both its raised 6th and raised 7th.',
-    '4. If H and M are both selected for the same minor tonic, prefer M.',
-    '5. Final-measure exception: if the final measure contains only one pitch class repeated in different octaves, use that pitch class as the tonic.',
-    '   In this special case only, use the preceding measure\'s unambiguous major/minor mode to choose major or minor (e.g. preceding GM + final D notes = DM).',
-    '6. Opening pickup: if the first measure is incomplete, combine its notes with the following complete measure and evaluate them as one key-analysis unit. This combination applies only to key estimation; score measure numbering, measure boundaries and playback positions remain unchanged.',
+    'All six degree ratios are calculated using the total number of notes in the measure as the denominator.',
+    '1. If no note is outside the C-major scale, compare CM and Am(N) using T.',
+    '2. If any note is outside the C-major scale, evaluate all candidates; do not exclude CM or Am(N).',
+    '3. Rank candidates by O (highest), then P5 = T1 + D5 (highest).',
+    '4. If O and P5 are tied, select the candidate with the highest T1 (tonic ratio). T1 is only a final tie-breaker; it is not multiplied into the main score.',
+    '5. A melodic-minor (M) candidate requires ascending evidence for both its raised 6th and raised 7th.',
+    '6. If H and M are both selected for the same minor tonic, prefer M.',
+    '7. If the final measure contains only one pitch class, use the previous measure to resolve its mode when the tonic matches; inherit the previous measure’s key and mode.',
     'Whole-song estimation',
-    'Part 5: Aggregate the selected measure keys by key-analysis unit; tied candidates share each unit vote equally.',
-    'Part 5: For each unit, exclude candidates with zero tonic notes when another candidate has at least one tonic note; then aggregate K. The first and last units receive double weight.',
-    'Part 6: As a reference, calculate SM, T1, D5, T1+D5 and K for each key using all notes in the entire song.',
-    'Part 6: Compare this whole-song calculation with Part 5, which aggregates the individual key-analysis units. Part 6 does not determine the app\'s key-signature estimate.',
+    'Part 5: Aggregate per-measure selected keys; tied candidates share each measure vote equally.',
+    'Part 5: Aggregate per-measure K1 = SM × P5; first and last eligible measures receive double weight.',
+    'Part 6: Aggregate all notes across the song; select maximum SM, then rank those candidates by P5.',
     'T1 = tonic notes / all notes in the song × 100; D5 = fifth notes / all notes in the song × 100.',
-    'K = SM × (T1+D5). Part 6 candidates are sorted by K for reference only.'
+    'Part 5 ranks by K1, then P5, then SM; if these are tied, the candidate with the highest T1 is selected.',
+    'Part 6 ranks by SM, then P5; if these are tied, the candidate with the highest T1 is selected.'
 ];
 // Wrap long explanation sentences so they remain fully visible within the canvas.
 const explanationFont = ctx.font;
@@ -14368,8 +16828,6 @@ const explanationHeight = wrappedExplanationLines.length * explanationLineHeight
 
 // Highlight every selected candidate in Part 2, including all tied keys.
 for (let i = 0; i < mscnt; i++) {
-
-    if (measurePc[i]?.keyGroupDuplicate) continue;
 
     const selectedCandidates = measurePc[i]?.selectedCandidates || [];
     const highlightedCells = new Set();
@@ -14421,9 +16879,9 @@ ctx.lineWidth = 1;
 
     {
     //========================================================
-    // Part 5: whole-song key estimation by aggregating measure K scores.
+    // Part 5: whole-song key estimation by aggregating per-measure K.
     // Every measure evaluates all 12 major and 12 relative-minor keys.
-    // The first and last non-empty measures receive double weight.
+    // First and last eligible measures receive double weight; middle measures receive normal weight.
     //========================================================
 
     const part5KeySignatureAccidentals = [
@@ -14434,42 +16892,46 @@ ctx.lineWidth = 1;
     function formatPart5KeySignature(majorRoot, majorName) {
         const count = part5KeySignatureAccidentals[majorRoot];
         if (count === 0) return '—';
-        const isFlat = majorName.includes('b');
+        const isFlat = getAutoLabelType(majorName) === 'flat';
         return (isFlat ? 'b' : '#') +
             (isFlat ? part5FlatOrder : part5SharpOrder).slice(0, count);
     }
 
-    // Evaluate all 24 major / relative-minor candidates in every measure
-    // with the same K formula used in Part 6. The first and last measures
-    // receive double weight in the whole-song aggregation.
+    // Evaluate all 24 major / relative-minor candidates in every measure.
+    // Aggregate per-measure K1 = SM × P5; first and last eligible measures
+    // receive double weight compared with each middle measure.
     const part5Scores = new Map();
     let part5EligibleMeasures = 0;
     let part5TotalWeight = 0;
-    const part5FirstMeasure = measurePc.findIndex(
-        measure => measure && measure.count > 0 && !measure.keyGroupDuplicate
-    );
-    let part5LastMeasure = -1;
-    for (let i = measurePc.length - 1; i >= 0; i--) {
-        if (
-            measurePc[i] &&
-            measurePc[i].count > 0 &&
-            !measurePc[i].keyGroupDuplicate
-        ) {
-            part5LastMeasure = i;
-            break;
+    const part5EligibleMeasureIndices = [];
+    for (let i = 0; i < mscnt; i++) {
+        if (measurePc[i] && measurePc[i].count > 0) {
+            part5EligibleMeasureIndices.push(i);
         }
     }
+    part5EligibleMeasures = part5EligibleMeasureIndices.length;
+    const part5FirstMeasure = part5EligibleMeasureIndices[0] ?? -1;
+    const part5LastMeasure = part5EligibleMeasureIndices[part5EligibleMeasures - 1] ?? -1;
+    const part5BaseWeight = part5EligibleMeasures > 1
+        ? 100 / (part5EligibleMeasures + 2)
+        : 0;
 
     for (let measureIndex = 0; measureIndex < mscnt; measureIndex++) {
         const current = measurePc[measureIndex];
-        if (!current || current.count === 0 || current.keyGroupDuplicate) continue;
+        if (!current || current.count === 0) continue;
 
-        const measureWeight =
-            (measureIndex === part5FirstMeasure || measureIndex === part5LastMeasure) ? 2 : 1;
-        part5EligibleMeasures++;
+        let measureWeight;
+        if (part5EligibleMeasures === 1) {
+            measureWeight = 100;
+        } else if (
+            measureIndex === part5FirstMeasure ||
+            measureIndex === part5LastMeasure
+        ) {
+            measureWeight = part5BaseWeight * 2;
+        } else {
+            measureWeight = part5BaseWeight;
+        }
         part5TotalWeight += measureWeight;
-
-        const measureCandidates = [];
 
         for (let majorRoot = 0; majorRoot < 12; majorRoot++) {
             let inScaleCount = 0;
@@ -14496,41 +16958,36 @@ ctx.lineWidth = 1;
                     keyId: 'M:' + majorRoot,
                     keyName: majorName,
                     majorRoot,
-                    tonicCount: current.pc[majorRoot],
-                    k: sm * (majorT1 + majorD5)
+                    sm,
+                    tonic: majorT1,
+                    tonicFifth: majorT1 + majorD5
                 },
                 {
                     keyId: 'm:' + minorRoot,
                     keyName: minorName,
                     majorRoot,
-                    tonicCount: current.pc[minorRoot],
-                    k: sm * (minorT1 + minorD5)
+                    sm,
+                    tonic: minorT1,
+                    tonicFifth: minorT1 + minorD5
                 }
             ];
 
-            measureCandidates.push(...candidates);
-        }
-
-        // Part 5 test: across all candidates for this measure, exclude every
-        // candidate whose tonic (1st degree) does not occur, provided at least
-        // one candidate has a tonic. This prevents support from the 5th degree
-        // alone. If no candidate has a tonic, retain the original candidate set.
-        const candidatesWithTonic = measureCandidates.filter(
-            candidate => candidate.tonicCount > 0
-        );
-        const eligibleCandidates = candidatesWithTonic.length > 0
-            ? candidatesWithTonic
-            : measureCandidates;
-
-        for (const candidate of eligibleCandidates) {
-            const existing = part5Scores.get(candidate.keyId) || {
-                keyId: candidate.keyId,
-                keyName: candidate.keyName,
-                majorRoot: candidate.majorRoot,
-                weightedK: 0
-            };
-            existing.weightedK += candidate.k * measureWeight;
-            part5Scores.set(candidate.keyId, existing);
+            for (const candidate of candidates) {
+                const existing = part5Scores.get(candidate.keyId) || {
+                    keyId: candidate.keyId,
+                    keyName: candidate.keyName,
+                    majorRoot: candidate.majorRoot,
+                    weightedK: 0,
+                    weightedSM: 0,
+                    weightedTonicFifth: 0,
+                    weightedT1: 0
+                };
+                existing.weightedK += candidate.sm * candidate.tonicFifth * measureWeight;
+                existing.weightedSM += candidate.sm * measureWeight;
+                existing.weightedTonicFifth += candidate.tonicFifth * measureWeight;
+                existing.weightedT1 += candidate.tonic * measureWeight;
+                part5Scores.set(candidate.keyId, existing);
+            }
         }
     }
 
@@ -14545,18 +17002,37 @@ ctx.lineWidth = 1;
             keyName: candidate.keyName,
             keySignature: formatPart5KeySignature(candidate.majorRoot, displayMajorName),
             weightedK: candidate.weightedK,
+            weightedSM: candidate.weightedSM,
+            weightedTonicFifth: candidate.weightedTonicFifth,
+            weightedT1: candidate.weightedT1,
             averageK: part5TotalWeight > 0
                 ? candidate.weightedK / part5TotalWeight
+                : 0,
+            averageSM: part5TotalWeight > 0
+                ? candidate.weightedSM / part5TotalWeight
+                : 0,
+            averageTonicFifth: part5TotalWeight > 0
+                ? candidate.weightedTonicFifth / part5TotalWeight
+                : 0,
+            averageT1: part5TotalWeight > 0
+                ? candidate.weightedT1 / part5TotalWeight
                 : 0,
             accidentals: part5KeySignatureAccidentals[candidate.majorRoot]
         });
     }
 
-    part5KeyCandidates.sort((a, b) =>
-        b.weightedK - a.weightedK ||
-        a.accidentals - b.accidentals ||
-        a.keyName.localeCompare(b.keyName)
-    );
+    const part5Tolerance = 1e-12;
+    part5KeyCandidates.sort((a, b) => {
+        const kDifference = b.weightedK - a.weightedK;
+        if (Math.abs(kDifference) > part5Tolerance) return kDifference;
+        const tonicFifthDifference = b.weightedTonicFifth - a.weightedTonicFifth;
+        if (Math.abs(tonicFifthDifference) > part5Tolerance) return tonicFifthDifference;
+        const smDifference = b.weightedSM - a.weightedSM;
+        if (Math.abs(smDifference) > part5Tolerance) return smDifference;
+        const t1Difference = b.weightedT1 - a.weightedT1;
+        if (Math.abs(t1Difference) > part5Tolerance) return t1Difference;
+        return a.accidentals - b.accidentals || a.keyName.localeCompare(b.keyName);
+    });
 
     const part5SelectedKey = part5KeyCandidates[0] || null;
     estimatedKey = part5SelectedKey?.keyName ?? '';
@@ -14565,23 +17041,28 @@ ctx.lineWidth = 1;
         : 'sharp';
 
     const part5RowPointStart = perMeasureSummaryTop + 16;
-    const part5TableTop = part5RowPointStart + 58;
+    const part5TableTop = part5RowPointStart + 76;
     const part5RowHeight = 15;
 
     ctx.fillStyle = 'black';
     ctx.textAlign = 'left';
     ctx.font = '14px Arial';
-    ctx.fillText('Part 5: Whole-song key estimation by key-analysis unit K', 10, part5RowPointStart);
+    ctx.fillText('Part 5: Whole-song key estimation by measure-based K1', 10, part5RowPointStart);
     ctx.font = '13px Arial';
     ctx.fillText(
-        'Each key-analysis unit evaluates all major and relative-minor keys using the Part 6 K formula. First and last units have double weight.',
+        'K1 = SM × P5; first and last eligible measures receive double weight.',
         10,
         part5RowPointStart + 20
     );
     ctx.fillText(
-        'Eligible measures: ' + part5EligibleMeasures + '. Weighted K (%) = sum of (measure K × weight) / total weight × 100.',
+        'Eligible measures: ' + part5EligibleMeasures + '. Rank by weighted K (divided by total weight).',
         10,
         part5RowPointStart + 38
+    );
+    ctx.fillText(
+        'Key signature written in MIDI: ' + midiKeySignatureDisplay,
+        10,
+        part5RowPointStart + 58
     );
 
     ctx.font = '12px Arial';
@@ -14589,7 +17070,9 @@ ctx.lineWidth = 1;
     ctx.fillText('Key', 12, part5TableTop);
     ctx.fillText('Signature', 120, part5TableTop);
     ctx.textAlign = 'right';
-    ctx.fillText('Weighted K (%)', 430, part5TableTop);
+    ctx.fillText('Weighted SM (%)', 400, part5TableTop);
+    ctx.fillText('Weighted P5 (%)', 530, part5TableTop);
+    ctx.fillText('Weighted K1 (×100)', 700, part5TableTop);
 
     for (let i = 0; i < part5KeyCandidates.length; i++) {
         const candidate = part5KeyCandidates[i];
@@ -14597,25 +17080,131 @@ ctx.lineWidth = 1;
         const isSelected = i === 0;
         if (isSelected) {
             ctx.fillStyle = '#fff2b2';
-            ctx.fillRect(8, y - 10, 450, 13);
+            ctx.fillRect(8, y - 10, 730, 13);
         }
         ctx.fillStyle = 'black';
         ctx.textAlign = 'left';
         ctx.fillText(candidate.keyName, 12, y);
         ctx.fillText(candidate.keySignature, 120, y);
         ctx.textAlign = 'right';
-        ctx.fillText((candidate.averageK * 100).toFixed(2), 430, y);
+        ctx.fillText((candidate.averageSM * 100).toFixed(2), 400, y);
+        ctx.fillText((candidate.averageTonicFifth * 100).toFixed(2), 530, y);
+        ctx.fillText((candidate.averageK * 100).toFixed(2), 700, y);
     }
 
-    part5SectionBottom =
-        part5TableTop + part5RowHeight * (part5KeyCandidates.length + 1) + 24;
+    // Patent-based comparison: use the same weighting as Part 5.
+    // First and last eligible measures receive double weight compared with
+    // each middle measure. If a measure has tied selected keys, split its
+    // weight equally among those keys.
+    const patentVoteScores = new Map();
+    for (let measureIndex = 0; measureIndex < mscnt; measureIndex++) {
+        const current = measurePc[measureIndex];
+        if (!current || current.count === 0) continue;
+
+        const weight = part5EligibleMeasures === 1
+            ? 100
+            : (
+                measureIndex === part5FirstMeasure ||
+                measureIndex === part5LastMeasure
+            )
+                ? part5BaseWeight * 2
+                : part5BaseWeight;
+        const selected = current.selectedCandidates || [];
+        const distinctKeys = new Map();
+        for (const candidate of selected) {
+            const keyName = candidate.baseName;
+            if (!keyName) continue;
+            const majorRoot = candidate.mode === 'minor'
+                ? (candidate.root + 3) % 12
+                : candidate.root;
+            if (!distinctKeys.has(keyName)) {
+                const majorName = engs1[majorRoot] + 'M';
+                const flatMajorName = engf1[majorRoot] + 'M';
+                const displayMajorName = getAutoLabelType(flatMajorName) === 'flat'
+                    ? flatMajorName
+                    : majorName;
+                distinctKeys.set(keyName, {
+                    keyName,
+                    majorRoot,
+                    tonicRatio: candidate.tonicRatio,
+                    keySignature: formatPart5KeySignature(majorRoot, displayMajorName)
+                });
+            }
+        }
+
+        const tiedKeys = Array.from(distinctKeys.values());
+        if (tiedKeys.length === 0) continue;
+        const votePerKey = weight / tiedKeys.length;
+        for (const key of tiedKeys) {
+            const existing = patentVoteScores.get(key.keyName) || {
+                ...key,
+                votes: 0,
+                weightedT1: 0
+            };
+            existing.votes += votePerKey;
+            existing.weightedT1 += key.tonicRatio * weight;
+            patentVoteScores.set(key.keyName, existing);
+        }
+    }
+
+    const patentVoteCandidates = Array.from(patentVoteScores.values());
+    patentVoteCandidates.sort((a, b) => {
+        const voteDifference = b.votes - a.votes;
+        if (Math.abs(voteDifference) > 1e-12) return voteDifference;
+        const t1Difference = b.weightedT1 - a.weightedT1;
+        if (Math.abs(t1Difference) > 1e-12) return t1Difference;
+        return a.keyName.localeCompare(b.keyName);
+    });
+
+    const patentVoteTop = part5TableTop +
+        part5RowHeight * (part5KeyCandidates.length + 1) + 34;
+    ctx.fillStyle = 'black';
+    ctx.textAlign = 'left';
+    ctx.font = '14px Arial';
+    ctx.fillText('Part 5 Reference: Patent-based measure voting', 10, patentVoteTop);
+    ctx.font = '13px Arial';
+    ctx.fillText(
+        'First and last eligible measures receive double weight.',
+        10,
+        patentVoteTop + 19
+    );
+    ctx.fillText(
+        'Tied keys in a measure share that measure’s vote equally; tied totals are resolved by weighted T1. Total votes: ' +
+            patentVoteCandidates.reduce((sum, item) => sum + item.votes, 0).toFixed(2),
+        10,
+        patentVoteTop + 37
+    );
+
+    const patentVoteTableTop = patentVoteTop + 57;
+    ctx.font = '12px Arial';
+    ctx.textAlign = 'left';
+    ctx.fillText('Key', 12, patentVoteTableTop);
+    ctx.fillText('Signature', 120, patentVoteTableTop);
+    ctx.textAlign = 'right';
+    ctx.fillText('Weighted votes (%)', 280, patentVoteTableTop);
+    for (let i = 0; i < patentVoteCandidates.length; i++) {
+        const candidate = patentVoteCandidates[i];
+        const y = patentVoteTableTop + part5RowHeight * (i + 1);
+        if (i === 0) {
+            ctx.fillStyle = '#fff2b2';
+            ctx.fillRect(8, y - 10, 300, 13);
+        }
+        ctx.fillStyle = 'black';
+        ctx.textAlign = 'left';
+        ctx.fillText(candidate.keyName, 12, y);
+        ctx.fillText(candidate.keySignature, 120, y);
+        ctx.textAlign = 'right';
+        ctx.fillText(candidate.votes.toFixed(2), 280, y);
+    }
+
+    part5SectionBottom = patentVoteTableTop +
+        part5RowHeight * (patentVoteCandidates.length + 1) + 24;
     }
 
     {
     //========================================================
     // Part 6: Reference
-    // Rank major-scale candidates by Global SM, then compare
-    // the major and relative-minor tonic/fifth ratios.
+    // Rank candidates by Global SM, then compare P5.
     //========================================================
 
     const globalPc = new Array(12).fill(0);
@@ -14636,7 +17225,7 @@ ctx.lineWidth = 1;
     function formatKeySignature(majorRoot, majorName) {
         const count = keySignatureAccidentals[majorRoot];
         if (count === 0) return '—';
-        const isFlat = majorName.includes('b');
+        const isFlat = getAutoLabelType(majorName) === 'flat';
         return (isFlat ? 'b' : '#') +
             (isFlat ? flatOrder : sharpOrder).slice(0, count);
     }
@@ -14660,12 +17249,14 @@ ctx.lineWidth = 1;
         const majorD5 = globalNoteCount > 0
             ? globalPc[(majorRoot + 7) % 12] / globalNoteCount
             : 0;
+        const majorP5 = majorT1 + majorD5;
         const minorT1 = globalNoteCount > 0
             ? globalPc[minorRoot] / globalNoteCount
             : 0;
         const minorD5 = globalNoteCount > 0
             ? globalPc[(minorRoot + 7) % 12] / globalNoteCount
             : 0;
+        const minorP5 = minorT1 + minorD5;
 
         const sharpMajorName = engs1[majorRoot] + 'M';
         const flatMajorName = engf1[majorRoot] + 'M';
@@ -14683,17 +17274,19 @@ ctx.lineWidth = 1;
             globalSM,
             majorT1,
             majorD5,
-            majorT: majorT1 + majorD5,
+            majorP5,
             minorT1,
             minorD5,
-            minorT: minorT1 + minorD5,
-            pairMaxT: Math.max(majorT1 + majorD5, minorT1 + minorD5),
+            minorP5,
+            majorT: majorP5,
+            minorT: minorP5,
+            pairMaxT: Math.max(majorP5, minorP5),
             accidentals: keySignatureAccidentals[majorRoot]
         });
     }
 
     // Build one row per major or relative-minor key.
-    // K combines scale membership and tonic/fifth emphasis.
+    // Keep SM and P5 values separate for lexicographic ranking.
     const globalKeyCandidates = [];
 
     for (const candidate of globalMajorCandidates) {
@@ -14708,8 +17301,8 @@ ctx.lineWidth = 1;
             globalSM: candidate.globalSM,
             t1: candidate.majorT1,
             d5: candidate.majorD5,
-            t: majorT,
-            k: candidate.globalSM * majorT
+            p5: candidate.majorP5,
+            t: majorT
         });
 
         globalKeyCandidates.push({
@@ -14720,19 +17313,22 @@ ctx.lineWidth = 1;
             globalSM: candidate.globalSM,
             t1: candidate.minorT1,
             d5: candidate.minorD5,
-            t: minorT,
-            k: candidate.globalSM * minorT
+            p5: candidate.minorP5,
+            t: minorT
         });
     }
 
-    // Sort reference candidates by the combined index K.
-    globalKeyCandidates.sort((a, b) =>
-        b.k - a.k ||
-        b.globalSM - a.globalSM ||
-        b.t - a.t ||
-        a.majorRoot - b.majorRoot ||
-        (a.mode === 'major' ? -1 : 1)
-    );
+    // First select candidates with maximum SM; then rank them by P5.
+    const part6Tolerance = 1e-12;
+    globalKeyCandidates.sort((a, b) => {
+        const smDifference = b.globalSM - a.globalSM;
+        if (Math.abs(smDifference) > part6Tolerance) return smDifference;
+        const p5Difference = b.p5 - a.p5;
+        if (Math.abs(p5Difference) > part6Tolerance) return p5Difference;
+        const t1Difference = b.t1 - a.t1;
+        if (Math.abs(t1Difference) > part6Tolerance) return t1Difference;
+        return a.majorRoot - b.majorRoot || (a.mode === 'major' ? -1 : 1);
+    });
 
     const wholeSongKeyCandidate = globalKeyCandidates[0] || null;
     // Part 6 is a reference comparison only; Part 5 remains responsible
@@ -14749,16 +17345,10 @@ ctx.lineWidth = 1;
 
     ctx.font = '13px Arial';
     ctx.fillText(
-        'For reference, calculate SM, T1, D5, T1+D5 and K for each key using all notes in the entire song.',
+        'Each major and minor key is listed in one Key column. Candidates are ranked by SM, then P5, then T1 only for a remaining tie.',
         10,
         part6RowPointStart + 20
     );
-    ctx.fillText(
-        'Compare this whole-song result with Part 5, which aggregates the key estimates for individual key-analysis units.',
-        10,
-        part6RowPointStart + 38
-    );
-
     ctx.font = '12px Arial';
     ctx.textAlign = 'left';
     ctx.fillText('Key', 12, part6TableTop);
@@ -14767,8 +17357,7 @@ ctx.lineWidth = 1;
     ctx.fillText('SM (%)', 260, part6TableTop);
     ctx.fillText('T1 (%)', 350, part6TableTop);
     ctx.fillText('D5 (%)', 440, part6TableTop);
-    ctx.fillText('T1+D5 (%)', 540, part6TableTop);
-    ctx.fillText('K (%)', 630, part6TableTop);
+    ctx.fillText('P5 (%)', 530, part6TableTop);
 
     for (let i = 0; i < globalKeyCandidates.length; i++) {
         const candidate = globalKeyCandidates[i];
@@ -14777,7 +17366,7 @@ ctx.lineWidth = 1;
 
         if (isSelected) {
             ctx.fillStyle = '#fff2b2';
-            ctx.fillRect(8, y - 10, 660, 13);
+            ctx.fillRect(8, y - 10, 560, 13);
         }
 
         ctx.fillStyle = 'black';
@@ -14788,15 +17377,14 @@ ctx.lineWidth = 1;
         ctx.fillText((candidate.globalSM * 100).toFixed(2), 260, y);
         ctx.fillText((candidate.t1 * 100).toFixed(2), 350, y);
         ctx.fillText((candidate.d5 * 100).toFixed(2), 440, y);
-        ctx.fillText((candidate.t * 100).toFixed(2), 540, y);
-        ctx.fillText((candidate.k * 100).toFixed(2), 630, y);
+        ctx.fillText((candidate.p5 * 100).toFixed(2), 530, y);
     }
 
     ctx.textAlign = 'left';
     ctx.font = '11px Arial';
     ctx.fillStyle = '#555';
     ctx.fillText(
-        'K = SM × (T1+D5). Candidates are sorted by K in descending order.',
+        'Candidates are sorted by SM, then P5, then T1 only when the preceding values are tied.',
         10,
         part6TableTop + part6RowHeight * (globalKeyCandidates.length + 1) + 2
     );
@@ -14901,6 +17489,330 @@ async function showDownloadPage(){
 
 }
 
+
+// -----------------------------------------------------------------------------
+// Stage 3: staff-score generation (initial implementation)
+// The Stage 1/2 estimation results remain unchanged. This view adds notation
+// and chooses where to retain/change the key signature over the whole piece.
+// -----------------------------------------------------------------------------
+
+function stage3GetSignatureForKey(segment) {
+    if (!segment || segment.rootPc == null || !segment.estKey) return null;
+
+    // Relative major and natural minor share a key signature.
+    const majorRoot = segment.estKey.endsWith("m")
+        ? (segment.rootPc + 3) % 12
+        : segment.rootPc;
+
+    // Circle-of-fifths order: C G D A E B F# C# / F Bb Eb Ab Db Gb Cb.
+    const sharpOrder = [5, 0, 7, 2, 9, 4, 11];
+    const flatOrder  = [11, 4, 9, 2, 7, 0, 5];
+    const sharpRoots = [0, 7, 2, 9, 4, 11, 6, 1];
+    const flatRoots  = [0, 5, 10, 3, 8, 1, 6, 11];
+
+    let count = sharpRoots.indexOf(majorRoot);
+    if (count >= 0) return { type: "sharp", count, id: "s" + count };
+
+    count = flatRoots.indexOf(majorRoot);
+    if (count >= 0) return { type: "flat", count, id: "f" + count };
+
+    return { type: "natural", count: 0, id: "s0" };
+}
+
+function stage3KeySignatureAlterations(signature) {
+    const result = { C: 0, D: 0, E: 0, F: 0, G: 0, A: 0, B: 0 };
+    const sharpOrder = ["F", "C", "G", "D", "A", "E", "B"];
+    const flatOrder  = ["B", "E", "A", "D", "G", "C", "F"];
+    if (!signature) return result;
+    const order = signature.type === "flat" ? flatOrder : sharpOrder;
+    const amount = signature.type === "natural" ? 0 : signature.count;
+    for (let i = 0; i < amount; i++) {
+        result[order[i]] = signature.type === "flat" ? -1 : 1;
+    }
+    return result;
+}
+
+function stage3SpellingForMidi(midi, segment) {
+    const pc = ((midi % 12) + 12) % 12;
+    const namesSharp = [
+        ["C",0], ["C",1], ["D",0], ["D",1], ["E",0], ["F",0],
+        ["F",1], ["G",0], ["G",1], ["A",0], ["A",1], ["B",0]
+    ];
+    const namesFlat = [
+        ["C",0], ["D",-1], ["D",0], ["E",-1], ["E",0], ["F",0],
+        ["G",-1], ["G",0], ["A",-1], ["A",0], ["B",-1], ["B",0]
+    ];
+    const sig = stage3GetSignatureForKey(segment);
+    const flat = sig ? sig.type === "flat" : [1,3,6,8,10].includes(pc);
+    const pair = (flat ? namesFlat : namesSharp)[pc];
+    const letter = pair[0];
+    const alteration = pair[1];
+    const octave = Math.floor(midi / 12) - 1;
+    const naturalPc = { C:0, D:2, E:4, F:5, G:7, A:9, B:11 }[letter];
+    return {
+        letter, alteration, octave,
+        staffStep: octave * 7 + ({ C:0, D:1, E:2, F:3, G:4, A:5, B:6 }[letter]),
+        naturalPc
+    };
+}
+
+function stage3AccidentalCost(notes, segment, signature) {
+    const keyAlter = stage3KeySignatureAlterations(signature);
+    let count = 0;
+    for (const note of notes) {
+        const spelling = stage3SpellingForMidi(Number(note.midi), segment);
+        if (spelling.alteration !== keyAlter[spelling.letter]) count++;
+    }
+    return count;
+}
+
+function stage3ChooseSignatures(segments, notes, weight) {
+    // Dynamic programming: at each segment either retain the previous
+    // signature or adopt the signature implied by this segment's estimated key.
+    const usable = segments.map((seg, index) => {
+        const own = stage3GetSignatureForKey(seg);
+        const segNotes = notes.filter(n =>
+            Number(n.start) >= seg.startTick && Number(n.start) < seg.endTick
+        );
+        return { seg, own, notes: segNotes, index };
+    });
+
+    let states = new Map();
+    states.set("none", { cost: 0, changes: 0, path: [] });
+
+    for (const item of usable) {
+        const next = new Map();
+        for (const state of states.values()) {
+            const previous = state.path.length
+                ? state.path[state.path.length - 1]
+                : null;
+            const choices = [];
+            if (previous) choices.push(previous);
+            if (item.own && (!previous || item.own.id !== previous.id)) choices.push(item.own);
+            if (!previous && !item.own) choices.push(null);
+            if (previous && !item.own) choices.push(previous);
+
+            for (const choice of choices) {
+                const changed = !!previous && !!choice && previous.id !== choice.id;
+                const accidentalCount = stage3AccidentalCost(item.notes, item.seg, choice);
+                const total = state.cost + accidentalCount + (changed ? weight : 0);
+                const path = state.path.concat([choice]);
+                const key = choice ? choice.id : "none";
+                const candidate = {
+                    cost: total,
+                    changes: state.changes + (changed ? 1 : 0),
+                    path
+                };
+                const old = next.get(key);
+                if (!old || candidate.cost < old.cost) next.set(key, candidate);
+            }
+        }
+        states = next;
+    }
+
+    let best = null;
+    for (const state of states.values()) {
+        if (!best || state.cost < best.cost) best = state;
+    }
+    return usable.map((item, i) => ({
+        ...item,
+        signature: best?.path[i] ?? null
+    }));
+}
+
+function showStaffScoreStage3() {
+    if (!Array.isArray(scoreData) || scoreData.length === 0) {
+        canvas.width = 900;
+        canvas.height = 260;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.font = "18px Arial";
+        ctx.fillText("No MIDI notes are loaded.", 30, 50);
+        return;
+    }
+
+    // Ensure the latest Stage 1/2 results exist before drawing this view.
+    if (!Array.isArray(estimatedKeySegments) || estimatedKeySegments.length === 0) {
+        keyEstimationStage12();
+    }
+
+    const weightInput = $("stage3KeyChangeWeight");
+    const weight = Math.max(0, Number(weightInput?.value ?? 3) || 0);
+    const notes = scoreData.slice().sort((a, b) => Number(a.start) - Number(b.start));
+    const songEnd = notes.reduce((m, n) => Math.max(m, Number(n.stop) || Number(n.start)), 0);
+    const rawSegments = estimatedKeySegments.slice().sort((a,b) => a.startTick - b.startTick);
+
+    // Fill gaps in Stage 1/2's key-labelled segments so every note can be drawn.
+    const segments = rawSegments.map((s, i) => ({
+        ...s,
+        startTick: Number(s.startTick),
+        endTick: Number(s.endTick)
+    }));
+    if (!segments.length) {
+        segments.push({
+            startTick: 0, endTick: Math.max(songEnd + 1, 1),
+            estKey: null, estScaleType: null, rootPc: null, labelType: null
+        });
+    } else {
+        if (segments[0].startTick > 0) {
+            segments.unshift({
+                startTick: 0, endTick: segments[0].startTick,
+                estKey: null, estScaleType: null, rootPc: null, labelType: null
+            });
+        }
+        if (segments[segments.length - 1].endTick <= songEnd) {
+            segments.push({
+                startTick: segments[segments.length - 1].endTick,
+                endTick: songEnd + 1,
+                estKey: null, estScaleType: null, rootPc: null, labelType: null
+            });
+        }
+    }
+
+    const chosen = stage3ChooseSignatures(segments, notes, weight);
+    const measureTicks = Math.max(1, Number(ticksPerMeasure) || 1920);
+    const measureCount = Math.max(1, Math.ceil(songEnd / measureTicks));
+    const measureWidth = 190;
+    const left = 105;
+    const width = Math.max(1000, left + measureCount * measureWidth + 80);
+    const staffTop = 105;
+    const staffGap = 125;
+    const lineGap = 10;
+    const systemHeight = 250;
+    const measuresPerSystem = Math.max(1, Math.floor((width - left - 40) / measureWidth));
+    const systems = Math.ceil(measureCount / measuresPerSystem);
+
+    canvas.width = width;
+    canvas.height = Math.max(330, 100 + systems * systemHeight);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#111";
+    ctx.textAlign = "left";
+    ctx.font = "bold 19px Arial";
+    ctx.fillText("Staff Score — Stage 3 (initial)", 18, 28);
+    ctx.font = "12px Arial";
+    ctx.fillText("Key names follow Stage 2. Key signatures are optimized across the piece using C = Nₐ + W × Nₖ; W = " + weight, 18, 50);
+    ctx.fillText("This first version is a readable notation preview; enharmonic spelling and engraving rules will be refined.", 18, 69);
+
+    const sharpNames = ["F","C","G","D","A","E","B"];
+    const flatNames = ["B","E","A","D","G","C","F"];
+    const letterOrder = ["C","D","E","F","G","A","B"];
+    const naturalY = { C:0, D:1, E:2, F:3, G:4, A:5, B:6 };
+    const accidentalAtBar = new Map();
+
+    function drawKeySignature(sig, x, y) {
+        if (!sig || sig.count === 0) return x;
+        const order = sig.type === "flat" ? flatNames : sharpNames;
+        ctx.font = "20px serif";
+        for (let i = 0; i < sig.count; i++) {
+            const letter = order[i];
+            const yStep = { F:3, C:0, G:4, D:1, A:5, E:2, B:6 }[letter];
+            const yy = y + (6 - yStep) * (lineGap / 2);
+            ctx.fillText(sig.type === "flat" ? "♭" : "♯", x + i * 12, yy + 4);
+        }
+        return x + sig.count * 12 + 8;
+    }
+
+    for (let system = 0; system < systems; system++) {
+        const firstMeasure = system * measuresPerSystem;
+        const lastMeasure = Math.min(measureCount, firstMeasure + measuresPerSystem);
+        const yTop = staffTop + system * systemHeight;
+        const trebleY = yTop;
+        const bassY = yTop + staffGap;
+
+        // Grand staff, clefs, and measure lines.
+        ctx.strokeStyle = "#222";
+        ctx.lineWidth = 1;
+        for (let staff = 0; staff < 2; staff++) {
+            const baseY = staff === 0 ? trebleY : bassY;
+            for (let line = 0; line < 5; line++) {
+                ctx.beginPath();
+                ctx.moveTo(left, baseY + line * lineGap);
+                ctx.lineTo(left + (lastMeasure - firstMeasure) * measureWidth, baseY + line * lineGap);
+                ctx.stroke();
+            }
+        }
+        ctx.font = "42px serif";
+        ctx.fillText("𝄞", 22, trebleY + 39);
+        ctx.fillText("𝄢", 22, bassY + 39);
+
+        for (let m = firstMeasure; m <= lastMeasure; m++) {
+            const x = left + (m - firstMeasure) * measureWidth;
+            ctx.beginPath();
+            ctx.moveTo(x, trebleY);
+            ctx.lineTo(x, bassY + 4 * lineGap);
+            ctx.stroke();
+            if (m < lastMeasure) {
+                ctx.font = "11px Arial";
+                ctx.fillText(String(m + 1), x + 4, trebleY - 12);
+            }
+        }
+
+        // Key-signature changes and segment key labels.
+        const systemStartTick = firstMeasure * measureTicks;
+        const systemEndTick = lastMeasure * measureTicks;
+        const visibleSegments = chosen.filter(item =>
+            item.seg.startTick < systemEndTick && item.seg.endTick > systemStartTick
+        );
+        for (const item of visibleSegments) {
+            const tick = Math.max(item.seg.startTick, systemStartTick);
+            const measureInSystem = Math.floor(tick / measureTicks) - firstMeasure;
+            const x = left + measureInSystem * measureWidth + 7;
+            const y = trebleY - 26;
+            const keyText = item.seg.estKey
+                ? item.seg.estKey + (item.seg.estScaleType ? " (" + item.seg.estScaleType + ")" : "")
+                : "Key unresolved";
+            ctx.font = "12px Arial";
+            ctx.fillStyle = "#333";
+            ctx.fillText(keyText, x, y);
+            if (item.signature && (item.index === 0 ||
+                chosen[item.index - 1]?.signature?.id !== item.signature.id)) {
+                drawKeySignature(item.signature, x, trebleY + 14);
+            }
+        }
+
+        // Draw notes. Pitches are assigned to treble/bass by register.
+        for (const note of notes) {
+            const tick = Number(note.start) || 0;
+            const measure = Math.floor(tick / measureTicks);
+            if (measure < firstMeasure || measure >= lastMeasure) continue;
+            const item = chosen.find(s => tick >= s.seg.startTick && tick < s.seg.endTick) || chosen[0];
+            const x = left + (measure - firstMeasure) * measureWidth +
+                ((tick % measureTicks) / measureTicks) * measureWidth + 22;
+            const midi = Number(note.midi);
+            const spelling = stage3SpellingForMidi(midi, item?.seg);
+            const isTreble = midi >= 60;
+            const baseY = isTreble ? trebleY : bassY;
+            const referenceMidi = isTreble ? 77 : 50; // F5 / D3 reference position
+            const refStep = isTreble ? 5 * 7 + 3 : 3 * 7 + 1;
+            const diatonicStep = spelling.staffStep - refStep;
+            const yy = baseY + 4 * lineGap - diatonicStep * (lineGap / 2);
+            ctx.save();
+            ctx.translate(x, yy);
+            ctx.rotate(-0.28);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, 6.5, 4.7, 0, 0, Math.PI * 2);
+            ctx.fillStyle = "#111";
+            ctx.fill();
+            ctx.restore();
+
+            const sig = item?.signature;
+            const keyAlt = stage3KeySignatureAlterations(sig)[spelling.letter];
+            if (spelling.alteration !== keyAlt) {
+                ctx.font = "17px serif";
+                const symbol = spelling.alteration < 0 ? "♭" :
+                    spelling.alteration > 0 ? "♯" : "♮";
+                ctx.fillText(symbol, x - 17, yy + 5);
+            }
+            ctx.beginPath();
+            ctx.moveTo(x + 6, yy);
+            ctx.lineTo(x + 6, yy - 30);
+            ctx.strokeStyle = "#111";
+            ctx.stroke();
+        }
+    }
+
+    $("htmlArea").style.height = canvas.height + "px";
+}
+
 const VIEW = {
     SCORE: 0,
     KEY: 1,
@@ -14909,7 +17821,8 @@ const VIEW = {
     SHAPEBEAT:4,
     SHAPEMEASURE:5,
     SIMILARITY: 6,
-    MOTIF: 7
+    MOTIF: 7,
+    STAGE3: 8
 };
 
 function showSelectedView() {
@@ -14950,6 +17863,10 @@ function showSelectedView() {
 
         case VIEW.MOTIF:
             showMotifGroups();
+            break;
+
+        case VIEW.STAGE3:
+            showStaffScoreStage3();
             break;
     }
 }
