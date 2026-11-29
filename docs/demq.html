@@ -17687,7 +17687,7 @@ function showStaffScoreStage3() {
     ctx.fillStyle = "#111";
     ctx.textAlign = "left";
     ctx.font = "bold 19px Arial";
-    ctx.fillText("Staff Score — Stage 3 (initial)", 18, 28);
+    ctx.fillText("Staff Score — Stage 3", 18, 28);
     ctx.font = "12px Arial";
     ctx.fillText("Key names follow Stage 2. Key signatures are optimized across the piece using C = Nₐ + W × Nₖ; W = " + weight, 18, 50);
     ctx.fillText("This first version is a readable notation preview; enharmonic spelling and engraving rules will be refined.", 18, 69);
@@ -17698,17 +17698,33 @@ function showStaffScoreStage3() {
     const naturalY = { C:0, D:1, E:2, F:3, G:4, A:5, B:6 };
     const accidentalAtBar = new Map();
 
-    function drawKeySignature(sig, x, y) {
-        if (!sig || sig.count === 0) return x;
-        const order = sig.type === "flat" ? flatNames : sharpNames;
+    function drawKeySignature(sig, x, trebleBaseY, bassBaseY, previousSig = null) {
+        // Key signatures are printed on both staves. When a signature changes,
+        // naturals cancel the old alterations before the new signs are shown.
+        const oldAlt = stage3KeySignatureAlterations(previousSig);
+        const newAlt = stage3KeySignatureAlterations(sig);
+        const trebleY = { F:0, C:15, G:-5, D:10, A:25, E:5, B:20 };
+        const bassY   = { A:0, E:15, B:-5, F:10, C:25, G:5, D:20 };
+        const letters = ["F","C","G","D","A","E","B"];
         ctx.font = "20px serif";
-        for (let i = 0; i < sig.count; i++) {
-            const letter = order[i];
-            const yStep = { F:3, C:0, G:4, D:1, A:5, E:2, B:6 }[letter];
-            const yy = y + (6 - yStep) * (lineGap / 2);
-            ctx.fillText(sig.type === "flat" ? "♭" : "♯", x + i * 12, yy + 4);
+        let offset = 0;
+        for (const letter of letters) {
+            if (oldAlt[letter] !== newAlt[letter] && oldAlt[letter] !== 0) {
+                ctx.fillText("♮", x + offset * 12, trebleBaseY + trebleY[letter] + 5);
+                ctx.fillText("♮", x + offset * 12, bassBaseY + bassY[letter] + 5);
+                offset++;
+            }
         }
-        return x + sig.count * 12 + 8;
+        const order = sig?.type === "flat" ? flatNames : sharpNames;
+        const symbol = sig?.type === "flat" ? "♭" : "♯";
+        const count = sig ? (sig.type === "natural" ? 0 : sig.count) : 0;
+        for (let i = 0; i < count; i++) {
+            const letter = order[i];
+            ctx.fillText(symbol, x + offset * 12, trebleBaseY + trebleY[letter] + 5);
+            ctx.fillText(symbol, x + offset * 12, bassBaseY + bassY[letter] + 5);
+            offset++;
+        }
+        return x + offset * 12 + 8;
     }
 
     for (let system = 0; system < systems; system++) {
@@ -17752,10 +17768,18 @@ function showStaffScoreStage3() {
         const visibleSegments = chosen.filter(item =>
             item.seg.startTick < systemEndTick && item.seg.endTick > systemStartTick
         );
+        // Print the active key signature at the beginning of every system,
+        // even when the key-signature change occurred on the previous system.
+        const activeAtSystemStart = chosen.find(item =>
+            systemStartTick >= item.seg.startTick && systemStartTick < item.seg.endTick
+        ) || chosen[0];
+        let systemSignature = activeAtSystemStart?.signature ?? null;
+        drawKeySignature(systemSignature, left + 7, trebleY, bassY, null);
+
         for (const item of visibleSegments) {
             const tick = Math.max(item.seg.startTick, systemStartTick);
-            const measureInSystem = Math.floor(tick / measureTicks) - firstMeasure;
-            const x = left + measureInSystem * measureWidth + 7;
+            const relativeX = (tick - systemStartTick) / measureTicks * measureWidth;
+            const x = left + relativeX + 7;
             const y = trebleY - 26;
             const keyText = item.seg.estKey
                 ? item.seg.estKey + (item.seg.estScaleType ? " (" + item.seg.estScaleType + ")" : "")
@@ -17763,18 +17787,27 @@ function showStaffScoreStage3() {
             ctx.font = "12px Arial";
             ctx.fillStyle = "#333";
             ctx.fillText(keyText, x, y);
-            if (item.signature && (item.index === 0 ||
-                chosen[item.index - 1]?.signature?.id !== item.signature.id)) {
-                drawKeySignature(item.signature, x, trebleY + 14);
+            if (tick > systemStartTick &&
+                (item.signature?.id ?? "none") !== (systemSignature?.id ?? "none")) {
+                drawKeySignature(item.signature, x, trebleY, bassY, systemSignature);
+                systemSignature = item.signature;
             }
         }
 
         // Draw notes. Pitches are assigned to treble/bass by register.
+        const accidentalAtBar = new Map();
+        let lastSignatureId = activeAtSystemStart?.signature?.id ?? "none";
         for (const note of notes) {
             const tick = Number(note.start) || 0;
             const measure = Math.floor(tick / measureTicks);
             if (measure < firstMeasure || measure >= lastMeasure) continue;
             const item = chosen.find(s => tick >= s.seg.startTick && tick < s.seg.endTick) || chosen[0];
+            const signatureId = item?.signature?.id ?? "none";
+            if (signatureId !== lastSignatureId) {
+                accidentalAtBar.clear();
+                lastSignatureId = signatureId;
+            }
+            const barNumber = Math.floor(tick / measureTicks);
             const x = left + (measure - firstMeasure) * measureWidth +
                 ((tick % measureTicks) / measureTicks) * measureWidth + 22;
             const midi = Number(note.midi);
@@ -17796,12 +17829,17 @@ function showStaffScoreStage3() {
 
             const sig = item?.signature;
             const keyAlt = stage3KeySignatureAlterations(sig)[spelling.letter];
-            if (spelling.alteration !== keyAlt) {
+            const accidentalKey = barNumber + ":" + spelling.letter + ":" + spelling.octave;
+            const activeAlteration = accidentalAtBar.has(accidentalKey)
+                ? accidentalAtBar.get(accidentalKey)
+                : keyAlt;
+            if (spelling.alteration !== activeAlteration) {
                 ctx.font = "17px serif";
                 const symbol = spelling.alteration < 0 ? "♭" :
                     spelling.alteration > 0 ? "♯" : "♮";
                 ctx.fillText(symbol, x - 17, yy + 5);
             }
+            accidentalAtBar.set(accidentalKey, spelling.alteration);
             ctx.beginPath();
             ctx.moveTo(x + 6, yy);
             ctx.lineTo(x + 6, yy - 30);
