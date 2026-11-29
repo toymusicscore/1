@@ -17839,7 +17839,17 @@ function showStaffScoreStage3() {
 
             const midi = Number(note.midi);
             const spelling = stage3SpellingForMidi(midi, item?.seg);
-            const isTreble = midi >= 60;
+            // Respect the user's configured hand assignment: the right hand is
+            // written on the treble staff and the left hand on the bass staff.
+            // In particular, MIDI 60 in the left hand is middle C above the
+            // bass staff, not middle C on the treble staff.
+            const isRightHand =
+                Number(note.track) === Number(practiceSettings?.handsTrackChannel?.right?.track) &&
+                Number(note.channel) === Number(practiceSettings?.handsTrackChannel?.right?.channel);
+            const isLeftHand =
+                Number(note.track) === Number(practiceSettings?.handsTrackChannel?.left?.track) &&
+                Number(note.channel) === Number(practiceSettings?.handsTrackChannel?.left?.channel);
+            const isTreble = isRightHand ? true : isLeftHand ? false : midi >= 60;
             const baseY = isTreble ? trebleY : bassY;
             const referenceStep = isTreble
                 ? (5 * 7 + 3)  // F5 is the top line of the treble staff.
@@ -17847,7 +17857,11 @@ function showStaffScoreStage3() {
             const step = spelling.staffStep - referenceStep;
             const yy = baseY - step * (lineGap / 2);
             const measureX = noteStartX + (measure - firstMeasure) * measureWidth;
-            const x = measureX + ((tick % measureTicks) / measureTicks) * measureWidth;
+            // Leave a small inset after each barline; a note at the measure
+            // start must not sit directly on top of the barline.
+            const measureInset = 14;
+            const beatPosition = (tick % measureTicks) / measureTicks;
+            const x = measureX + measureInset + beatPosition * (measureWidth - measureInset);
             const sig = item?.signature;
             const keyAlt = stage3KeySignatureAlterations(sig)[spelling.letter];
             const accidentalKey = Math.floor(tick / measureTicks) + ":" + spelling.letter + ":" + spelling.octave;
