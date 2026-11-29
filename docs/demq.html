@@ -17805,6 +17805,10 @@ function showStaffScoreStage3() {
 
         // Key names are placed above the staff; key signatures occupy the staff area.
         const visibleSegments = chosen.filter(item => item.seg.startTick < systemEndTick && item.seg.endTick > systemStartTick);
+        // Place key labels in separate rows when their horizontal spans overlap.
+        // This prevents the initial estimated key (for example, CM) from being
+        // covered by a simultaneous "Key unresolved" label.
+        const keyLabelRows = [];
         for (const item of visibleSegments) {
             const tick = Math.max(item.seg.startTick, systemStartTick);
             const keyText = item.seg.estKey
@@ -17813,8 +17817,12 @@ function showStaffScoreStage3() {
             const measureOffset = (tick - systemStartTick) / measureTicks;
             const labelX = noteStartX + measureOffset * measureWidth + 2;
             ctx.font = "12px Arial";
+            const labelWidth = ctx.measureText(keyText).width;
+            let labelRow = keyLabelRows.findIndex(rowEndX => labelX >= rowEndX + 6);
+            if (labelRow < 0) labelRow = keyLabelRows.length;
+            keyLabelRows[labelRow] = labelX + labelWidth;
             ctx.fillStyle = "#333";
-            ctx.fillText(keyText, labelX, trebleY - 24);
+            ctx.fillText(keyText, labelX, trebleY - 24 - labelRow * 14);
 
             if (tick > systemStartTick && (item.signature?.id ?? "none") !== (systemSignature?.id ?? "none")) {
                 const sigX = noteStartX + measureOffset * measureWidth + 4;
