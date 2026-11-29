@@ -17811,9 +17811,9 @@ function showStaffScoreStage3() {
         const keyLabelRows = [];
         for (const item of visibleSegments) {
             const tick = Math.max(item.seg.startTick, systemStartTick);
-            const keyText = item.seg.estKey
-                ? item.seg.estKey + (item.seg.estScaleType ? " (" + item.seg.estScaleType + ")" : "")
-                : "Key unresolved";
+            // Only display an estimated key. Unresolved intervals are intentionally hidden.
+            if (!item.seg.estKey) continue;
+            const keyText = item.seg.estKey + (item.seg.estScaleType ? " (" + item.seg.estScaleType + ")" : "");
             const measureOffset = (tick - systemStartTick) / measureTicks;
             const labelX = noteStartX + measureOffset * measureWidth + 2;
             ctx.font = "12px Arial";
@@ -17925,53 +17925,97 @@ function showStaffScoreStage3() {
             }
         }
 
-        // Beam adjacent eighth/sixteenth notes in the same beat and staff.
-        const beamGroups = new Map();
-        for (const item of rendered) {
-            if (!item.beamable) continue;
-            const tick = Number(item.note.start) || 0;
-            const key = Math.floor(tick / beatTicks) + ":" + (item.isTreble ? "T" : "B") + ":" + (item.stemUp ? "U" : "D");
-            if (!beamGroups.has(key)) beamGroups.set(key, []);
-            beamGroups.get(key).push(item);
+        // Draw rests from silent gaps within each track/channel. Gaps are split at barlines.
+        const voices = new Map();
+        for (const note of notes) {
+            const voiceKey = String(note.track) + ":" + String(note.channel);
+            if (!voices.has(voiceKey)) voices.set(voiceKey, []);
+            voices.get(voiceKey).push(note);
         }
-        for (const group of beamGroups.values()) {
-            group.sort((a, b) => a.x - b.x);
+        const restGlyph = { whole: "𝄻", "dotted-half": "𝄼.", half: "𝄼", "dotted-quarter": "𝄽.", quarter: "𝄽", "dotted-eighth": "𝄾.", eighth: "𝄾", sixteenth: "𝄿", "thirty-second": "𝅀" };
+        function drawRest(startTick, stopTick, voiceKey) {
+            let cursor = startTick;
+            while (cursor < stopTick - 1) {
+                const measure = Math.floor(cursor / measureTicks);
+                if (measure < firstMeasure || measure >= lastMeasure) {
+                    cursor = Math.min(stopTick, (measure + 1) * measureTicks);
+                    continue;
+                }
+                const barEnd = Math.min(stopTick, (measure + 1) * measureTicks);
+                const duration = barEnd - cursor;
+                const fakeNote = { start: cursor, stop: barEnd };
+                const info = noteDurationInfo(fakeNote);
+                const measureX = noteStartX + (measure - firstMeasure) * measureWidth;
+                const x = measureX + 14 + ((cursor % measureTicks) / measureTicks) * (measureWidth - 14);
+                const isRight = voiceKey === rightVoiceKey;
+                const restY = isRight ? trebleY + 2 * lineGap : bassY + 2 * lineGap;
+                ctx.font = "25px serif";
+                ctx.fillStyle = "#111";
+                ctx.textAlign = "center";
+                ctx.fillText(restGlyph[info.name] || "𝄽", x, restY + 8);
+                ctx.textAlign = "left";
+                cursor = barEnd;
+            }
+        }
+        const rightVoiceKey = String(practiceSettings?.handsTrackChannel?.right?.track) + ":" + String(practiceSettings?.handsTrackChannel?.right?.channel);
+        for (const [voiceKey, voiceNotes] of voices.entries()) {
+            voiceNotes.sort((a, b) => Number(a.start) - Number(b.start));
+            for (let i = 1; i < voiceNotes.length; i++) {
+                const gapStart = Number(voiceNotes[i - 1].stop);
+                const gapEnd = Number(voiceNotes[i].start);
+                if (gapEnd > gapStart + 1) drawRest(gapStart, gapEnd, voiceKey);
+            }
+        }
+
+        // Beam only consecutive notes in the same voice, beat, staff and stem direction.
+        const beamCandidates = rendered.filter(item => item.beamable).sort((a, b) => a.x - b.x);
+        const beamGroups = [];
+        let currentGroup = [];
+        function sameBeamRun(a, b) {
+            const na = a.note, nb = b.note;
+            const sameVoice = Number(na.track) === Number(nb.track) && Number(na.channel) === Number(nb.channel);
+            const sameBeat = Math.floor(Number(na.start) / beatTicks) === Math.floor(Number(nb.start) / beatTicks);
+            const adjacent = Math.abs(Number(na.stop) - Number(nb.start)) <= 1;
+            return sameVoice && sameBeat && adjacent && a.isTreble === b.isTreble && a.stemUp === b.stemUp;
+        }
+        for (const item of beamCandidates) {
+            if (currentGroup.length && !sameBeamRun(currentGroup[currentGroup.length - 1], item)) {
+                beamGroups.push(currentGroup);
+                currentGroup = [];
+            }
+            currentGroup.push(item);
+        }
+        if (currentGroup.length) beamGroups.push(currentGroup);
+        for (const group of beamGroups) {
             if (group.length < 2) {
                 const item = group[0];
-                const flags = item.info.flags;
                 const direction = item.stemUp ? 1 : -1;
-                for (let f = 0; f < flags; f++) {
+                for (let f = 0; f < item.info.flags; f++) {
                     const y0 = item.stemEndY + direction * f * 7;
                     ctx.beginPath();
                     ctx.moveTo(item.stemX, y0);
-                    ctx.quadraticCurveTo(
-                        item.stemX + (item.stemUp ? 11 : -11), y0 + direction * 4,
-                        item.stemX + (item.stemUp ? 8 : -8), y0 + direction * 13
-                    );
+                    ctx.quadraticCurveTo(item.stemX + (item.stemUp ? 11 : -11), y0 + direction * 4, item.stemX + (item.stemUp ? 8 : -8), y0 + direction * 13);
                     ctx.strokeStyle = "#111";
                     ctx.lineWidth = 1.5;
                     ctx.stroke();
                 }
                 continue;
             }
-            const first = group[0];
-            const last = group[group.length - 1];
-            const y1 = first.stemEndY;
-            const y2 = last.stemEndY;
+            const first = group[0], last = group[group.length - 1];
+            const y1 = first.stemEndY, y2 = last.stemEndY;
             const direction = first.stemUp ? 1 : -1;
             ctx.strokeStyle = "#111";
             ctx.lineWidth = 4;
-            ctx.beginPath();
-            ctx.moveTo(first.stemX, y1);
-            ctx.lineTo(last.stemX, y2);
-            ctx.stroke();
-            // Add a second beam for sixteenth notes.
-            if (group.some(item => item.info.flags >= 2)) {
-                ctx.lineWidth = 3;
-                ctx.beginPath();
-                ctx.moveTo(first.stemX, y1 + direction * 6);
-                ctx.lineTo(last.stemX, y2 + direction * 6);
-                ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(first.stemX, y1); ctx.lineTo(last.stemX, y2); ctx.stroke();
+            // Add secondary beams only across adjacent sixteenth-note pairs.
+            for (let i = 0; i < group.length - 1; i++) {
+                if (group[i].info.flags >= 2 && group[i + 1].info.flags >= 2) {
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.moveTo(group[i].stemX, group[i].stemEndY + direction * 6);
+                    ctx.lineTo(group[i + 1].stemX, group[i + 1].stemEndY + direction * 6);
+                    ctx.stroke();
+                }
             }
             ctx.lineWidth = 1;
         }
