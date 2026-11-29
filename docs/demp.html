@@ -17869,7 +17869,14 @@ function showStaffScoreStage3() {
             // start must not sit directly on top of the barline.
             const measureInset = 14;
             const beatPosition = (tick % measureTicks) / measureTicks;
-            const x = measureX + measureInset + beatPosition * (measureWidth - measureInset);
+            let x = measureX + measureInset + beatPosition * (measureWidth - measureInset);
+            // When a key-signature change occurs inside a measure, reserve a
+            // small horizontal pocket after the new signature before the first note.
+            if (item && Math.abs(tick - Number(item.seg.startTick)) <= 1 &&
+                Number(item.seg.startTick) > systemStartTick &&
+                (item.signature?.id ?? "none") !== (chosen.find(s => s.seg.endTick === item.seg.startTick)?.signature?.id ?? "none")) {
+                x += 22;
+            }
             const sig = item?.signature;
             const keyAlt = stage3KeySignatureAlterations(sig)[spelling.letter];
             const accidentalKey = Math.floor(tick / measureTicks) + ":" + spelling.letter + ":" + spelling.octave;
@@ -18002,6 +18009,17 @@ function showStaffScoreStage3() {
         const rightVoiceKey = String(practiceSettings?.handsTrackChannel?.right?.track) + ":" + String(practiceSettings?.handsTrackChannel?.right?.channel);
         for (const [voiceKey, voiceNotes] of voices.entries()) {
             voiceNotes.sort((a, b) => Number(a.start) - Number(b.start));
+            // Draw the initial silence of each measure as well as gaps between notes.
+            // A note tied/sustained across the barline suppresses a leading rest.
+            for (let m = firstMeasure; m < lastMeasure; m++) {
+                const barStart = m * measureTicks;
+                const firstInBar = voiceNotes.find(n => Number(n.start) >= barStart && Number(n.start) < (m + 1) * measureTicks);
+                if (firstInBar) {
+                    const carried = voiceNotes.some(n => Number(n.start) < barStart && Number(n.stop) > barStart);
+                    const firstStart = Number(firstInBar.start);
+                    if (!carried && firstStart > barStart + 1) drawRest(barStart, firstStart, voiceKey);
+                }
+            }
             for (let i = 1; i < voiceNotes.length; i++) {
                 const gapStart = Number(voiceNotes[i - 1].stop);
                 const gapEnd = Number(voiceNotes[i].start);
