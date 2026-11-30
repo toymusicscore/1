@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp351
+demp352
 </title>
 <style>
 
@@ -18140,6 +18140,27 @@ function showStaffScoreStage3() {
         }
         ctx.restore();
 
+        // Choose one stem direction for beamable notes within each voice and beat.
+        // This prevents a beam run from breaking merely because adjacent pitches
+        // fall on opposite sides of the staff's middle area.
+        const beamStemAverages = new Map();
+        for (const item of rendered) {
+            const info = item.info;
+            if (!(info.flags > 0)) continue;
+            const voiceKey = String(item.note.track) + ":" + String(item.note.channel);
+            const measure = Math.floor(Number(item.note.start) / measureTicks);
+            const beat = Math.floor((Number(item.note.start) % measureTicks) / beamBeatTicks);
+            const key = voiceKey + ":" + measure + ":" + beat + ":" + (item.isTreble ? "T" : "B");
+            const acc = beamStemAverages.get(key) || { total: 0, count: 0, baseY: item.baseY };
+            acc.total += item.y;
+            acc.count += 1;
+            beamStemAverages.set(key, acc);
+        }
+        const beamStemDirections = new Map();
+        for (const [key, acc] of beamStemAverages) {
+            beamStemDirections.set(key, acc.total / acc.count > acc.baseY + 20);
+        }
+
         // Draw noteheads, ledger lines, accidentals, stems, and flags.
         for (const item of rendered) {
             const { x, y, step, baseY, spelling, accidental, info } = item;
@@ -18170,7 +18191,13 @@ function showStaffScoreStage3() {
             }
             ctx.restore();
             if (info.name !== "whole") {
-                const stemUp = y > baseY + 20;
+                const voiceKey = String(item.note.track) + ":" + String(item.note.channel);
+                const measure = Math.floor(Number(item.note.start) / measureTicks);
+                const beat = Math.floor((Number(item.note.start) % measureTicks) / beamBeatTicks);
+                const directionKey = voiceKey + ":" + measure + ":" + beat + ":" + (item.isTreble ? "T" : "B");
+                const stemUp = item.info.flags > 0 && beamStemDirections.has(directionKey)
+                    ? beamStemDirections.get(directionKey)
+                    : y > baseY + 20;
                 const stemX = x + (stemUp ? 5.5 : -5.5);
                 const stemEndY = y + (stemUp ? -30 : 30);
                 ctx.beginPath();
