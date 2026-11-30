@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp336
+demp337
 </title>
 <style>
 
@@ -17727,8 +17727,10 @@ function showStaffScoreStage3() {
             previousX = x;
         }
     }
-    const signatureX = left + 58;
-    const noteStartX = left + 170;
+    // Keep the clef and key-signature area compact while leaving room for up to
+    // seven key-signature symbols before the first measure.
+    const signatureX = left + 45;
+    const noteStartX = left + 145;
     const staffTop = 126;
     const staffGap = 126;
     const lineGap = 10;
@@ -18082,11 +18084,17 @@ function showStaffScoreStage3() {
             }
         }
 
-        // Beam only consecutive notes in the same voice, beat, staff and stem direction.
-        const beamCandidates = rendered.filter(item => item.beamable).sort((a, b) =>
-            Number(a.note.start) - Number(b.note.start) || a.x - b.x
-        );
-        // Compound meters (6/8, 9/8, 12/8, etc.) are grouped by dotted beats.
+        // Build beam groups independently for each voice. Mixing right- and
+        // left-hand events in one time-sorted list can otherwise split a valid
+        // beam whenever the other hand plays between its notes.
+        const beamCandidatesByVoice = new Map();
+        for (const item of rendered.filter(item => item.beamable)) {
+            const voiceKey = String(item.note.track) + ":" + String(item.note.channel);
+            if (!beamCandidatesByVoice.has(voiceKey)) beamCandidatesByVoice.set(voiceKey, []);
+            beamCandidatesByVoice.get(voiceKey).push(item);
+        }
+        // Compound meters (6/8, 9/8, 12/8, etc.) are grouped by dotted beats;
+        // other meters use the denominator beat as the primary grouping unit.
         const numerator = Math.max(1, Number(beatsPerMeasure) || 4);
         const denominator = Math.max(1, Number(timeSignatureDenominator) || 4);
         const simpleBeatTicks = Math.max(1, quarterTicks * 4 / denominator);
@@ -18094,26 +18102,30 @@ function showStaffScoreStage3() {
             ? simpleBeatTicks * 3
             : simpleBeatTicks;
         const beamGroups = [];
-        let currentGroup = [];
         function sameBeamRun(a, b) {
             const na = a.note, nb = b.note;
-            const sameVoice = Number(na.track) === Number(nb.track) && Number(na.channel) === Number(nb.channel);
             const measureA = Math.floor(Number(na.start) / measureTicks);
             const measureB = Math.floor(Number(nb.start) / measureTicks);
             const beatA = Math.floor((Number(na.start) % measureTicks) / beamBeatTicks);
             const beatB = Math.floor((Number(nb.start) % measureTicks) / beamBeatTicks);
             const sameBeat = measureA === measureB && beatA === beatB;
+            // A rest or a gap interrupts the beam. Bar lines and beat boundaries
+            // are also hard boundaries, regardless of the note count.
             const adjacent = Math.abs(Number(na.stop) - Number(nb.start)) <= 1;
-            return sameVoice && sameBeat && adjacent && a.isTreble === b.isTreble && a.stemUp === b.stemUp;
+            return sameBeat && adjacent && a.isTreble === b.isTreble && a.stemUp === b.stemUp;
         }
-        for (const item of beamCandidates) {
-            if (currentGroup.length && !sameBeamRun(currentGroup[currentGroup.length - 1], item)) {
-                beamGroups.push(currentGroup);
-                currentGroup = [];
+        for (const voiceItems of beamCandidatesByVoice.values()) {
+            voiceItems.sort((a, b) => Number(a.note.start) - Number(b.note.start) || a.x - b.x);
+            let currentGroup = [];
+            for (const item of voiceItems) {
+                if (currentGroup.length && !sameBeamRun(currentGroup[currentGroup.length - 1], item)) {
+                    beamGroups.push(currentGroup);
+                    currentGroup = [];
+                }
+                currentGroup.push(item);
             }
-            currentGroup.push(item);
+            if (currentGroup.length) beamGroups.push(currentGroup);
         }
-        if (currentGroup.length) beamGroups.push(currentGroup);
         for (const group of beamGroups) {
             if (group.length < 2) {
                 const item = group[0];
