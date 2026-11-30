@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp343
+demp335
 </title>
 <style>
 
@@ -17740,7 +17740,7 @@ function showStaffScoreStage3() {
     }
     // Reserve room for a full seven-symbol key signature, followed by the
     // time signature, before the first measure begins.
-    const signatureX = left + 34;
+    const signatureX = left + 54;
     const maxKeySignatureSymbols = 7;
     const timeSignatureReserve = 34;
     const noteStartX = signatureX + maxKeySignatureSymbols * 13 + timeSignatureReserve + 12;
@@ -17882,10 +17882,40 @@ function showStaffScoreStage3() {
                 ctx.stroke();
             }
         }
-        ctx.font = "43px serif";
-        ctx.fillStyle = "#111";
-        ctx.fillText("𝄞", left + 5, trebleY + 40);
-        ctx.fillText("𝄢", left + 5, bassY + 40);
+        // Fit each clef glyph to its intended vertical span using the actual
+        // font bounds, so the symbol grows as much as possible without
+        // crossing the specified staff landmarks.
+        function drawClefWithinBounds(glyph, x, topY, bottomY, maxFontSize = 120) {
+            ctx.save();
+            ctx.fillStyle = "#111";
+            ctx.textAlign = "left";
+            let bestFont = 20;
+            let bestMetrics = null;
+            for (let size = 20; size <= maxFontSize; size++) {
+                ctx.font = `${size}px serif`;
+                const metrics = ctx.measureText(glyph);
+                const glyphHeight = (metrics.actualBoundingBoxAscent || size * 0.75) +
+                    (metrics.actualBoundingBoxDescent || size * 0.15);
+                if (glyphHeight <= bottomY - topY) {
+                    bestFont = size;
+                    bestMetrics = metrics;
+                } else {
+                    break;
+                }
+            }
+            ctx.font = `${bestFont}px serif`;
+            bestMetrics = ctx.measureText(glyph);
+            const ascent = bestMetrics.actualBoundingBoxAscent || bestFont * 0.75;
+            // Align the visible top of the glyph exactly to the requested top.
+            ctx.fillText(glyph, x, topY + ascent);
+            ctx.restore();
+        }
+        // Treble clef: upper curl rises above the top line; lower end reaches
+        // approximately the middle-C ledger-line position below the staff.
+        drawClefWithinBounds("𝄞", left + 2, trebleY - lineGap, trebleY + 6 * lineGap, 120);
+        // Bass clef: top sits close to the top staff line and lower end reaches
+        // approximately the second line up from the bottom.
+        drawClefWithinBounds("𝄢", left + 2, bassY, bassY + 3 * lineGap, 100);
 
         const activeAtStart = chosen.find(item => systemStartTick >= item.seg.startTick && systemStartTick < item.seg.endTick) || chosen[0];
         let systemSignature = activeAtStart?.signature ?? null;
