@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp364
+demp365
 </title>
 <style>
 
@@ -17861,30 +17861,48 @@ function showStaffScoreStage3() {
     const accidentalAtBar = new Map();
 
     function drawKeySignature(sig, x, trebleY, bassY, previousSig = null) {
+        // Key-signature order is identical on both staves. Only the vertical
+        // staff positions differ according to clef and accidental order.
         const oldAlt = stage3KeySignatureAlterations(previousSig);
         const newAlt = stage3KeySignatureAlterations(sig);
-        const treblePos = { F: 0, C: 15, G: -5, D: 10, A: 25, E: 5, B: 20 };
-        const bassPos = { A: 0, E: 15, B: -5, F: 10, C: 25, G: 5, D: 20 };
-        const letters = ["F", "C", "G", "D", "A", "E", "B"];
+        const trebleSharpPos = { F: 0, C: 15, G: -5, D: 10, A: 25, E: 5, B: 20 };
+        const trebleFlatPos  = { B: 20, E: 5, A: 25, D: 10, G: 30, C: 15, F: 35 };
+        const bassSharpPos   = { F: 10, C: 25, G: 5, D: 20, A: 35, E: 15, B: 30 };
+        const bassFlatPos    = { B: 30, E: 15, A: 35, D: 20, G: 40, C: 25, F: 10 };
+        const positionsFor = (type) => type === "flat"
+            ? { treble: trebleFlatPos, bass: bassFlatPos }
+            : { treble: trebleSharpPos, bass: bassSharpPos };
+        const newType = sig?.type === "flat" ? "flat" : "sharp";
+        const newPositions = positionsFor(newType);
+        const oldType = previousSig?.type === "flat" ? "flat" : "sharp";
+        const oldPositions = positionsFor(oldType);
+        const oldOrder = previousSig?.type === "flat" ? flatNames : sharpNames;
         const order = sig?.type === "flat" ? flatNames : sharpNames;
         const symbol = sig?.type === "flat" ? "♭" : "♯";
         const count = sig ? (sig.type === "natural" ? 0 : sig.count) : 0;
         let offset = 0;
+        ctx.save();
         ctx.font = "22px serif";
         ctx.fillStyle = "#111";
-        for (const letter of letters) {
+
+        // Cancel only accidentals that disappear or change. Use the previous
+        // signature's own conventional order and vertical positions.
+        for (const letter of oldOrder) {
             if (oldAlt[letter] !== 0 && oldAlt[letter] !== newAlt[letter]) {
-                ctx.fillText("♮", x + offset * 13, trebleY + treblePos[letter] + 6);
-                ctx.fillText("♮", x + offset * 13, bassY + bassPos[letter] + 6);
+                ctx.fillText("♮", x + offset * 13, trebleY + oldPositions.treble[letter] + 6);
+                ctx.fillText("♮", x + offset * 13, bassY + oldPositions.bass[letter] + 6);
                 offset++;
             }
         }
+
+        // Then write the new signature in standard circle-of-fifths order.
         for (let i = 0; i < count; i++) {
             const letter = order[i];
-            ctx.fillText(symbol, x + offset * 13, trebleY + treblePos[letter] + 6);
-            ctx.fillText(symbol, x + offset * 13, bassY + bassPos[letter] + 6);
+            ctx.fillText(symbol, x + offset * 13, trebleY + newPositions.treble[letter] + 6);
+            ctx.fillText(symbol, x + offset * 13, bassY + newPositions.bass[letter] + 6);
             offset++;
         }
+        ctx.restore();
         return x + offset * 13;
     }
 
