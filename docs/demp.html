@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp353
+demp354
 </title>
 <style>
 
@@ -18212,16 +18212,20 @@ function showStaffScoreStage3() {
                     : y > baseY + 2 * lineGap;
                 const stemX = x + (stemUp ? 5.5 : -5.5);
                 const stemEndY = y + (stemUp ? -30 : 30);
-                ctx.beginPath();
-                ctx.moveTo(stemX, y);
-                ctx.lineTo(stemX, stemEndY);
-                ctx.strokeStyle = "#111";
-                ctx.lineWidth = 1.2;
-                ctx.stroke();
                 item.stemX = stemX;
                 item.stemEndY = stemEndY;
                 item.stemUp = stemUp;
                 item.beamable = info.flags > 0;
+                // Beamable stems are drawn later, ending exactly at the beam
+                // edge. Drawing them here would leave unwanted protruding tips.
+                if (!item.beamable) {
+                    ctx.beginPath();
+                    ctx.moveTo(stemX, y);
+                    ctx.lineTo(stemX, stemEndY);
+                    ctx.strokeStyle = "#111";
+                    ctx.lineWidth = 1.2;
+                    ctx.stroke();
+                }
             }
             if (info.dotted) {
                 ctx.beginPath();
@@ -18348,6 +18352,14 @@ function showStaffScoreStage3() {
             if (group.length < 2) {
                 const item = group[0];
                 const direction = item.stemUp ? 1 : -1;
+                // A lone flagged note still needs its stem; it was deferred
+                // with the other beamable notes so grouped stems can be exact.
+                ctx.beginPath();
+                ctx.moveTo(item.stemX, item.y);
+                ctx.lineTo(item.stemX, item.stemEndY);
+                ctx.strokeStyle = "#111";
+                ctx.lineWidth = 1.2;
+                ctx.stroke();
                 for (let f = 0; f < item.info.flags; f++) {
                     const y0 = item.stemEndY + direction * f * 7;
                     ctx.beginPath();
@@ -18366,16 +18378,16 @@ function showStaffScoreStage3() {
             const beamYAt = x => y1 + (y2 - y1) * ((x - first.stemX) / dx);
             ctx.strokeStyle = "#111";
 
-            // Extend intermediate stems to the same straight primary beam.
+            // Draw every stem from its notehead to the exact beam line.
+            // This makes all stems reach the beam without protruding beyond it.
             for (const item of group) {
                 const targetY = beamYAt(item.stemX);
-                if (Math.abs(targetY - item.stemEndY) > 0.5) {
-                    ctx.beginPath();
-                    ctx.moveTo(item.stemX, item.stemEndY);
-                    ctx.lineTo(item.stemX, targetY);
-                    ctx.lineWidth = 1.2;
-                    ctx.stroke();
-                }
+                ctx.beginPath();
+                ctx.moveTo(item.stemX, item.y);
+                ctx.lineTo(item.stemX, targetY);
+                ctx.lineWidth = 1.2;
+                ctx.strokeStyle = "#111";
+                ctx.stroke();
             }
 
             // The primary beam is one straight line from the first stem to the last.
