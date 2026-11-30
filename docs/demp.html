@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp337
+demp338
 </title>
 <style>
 
@@ -17662,7 +17662,7 @@ function showStaffScoreStage3() {
     const quarterTicks = Math.max(1, Number(ticksPerQuarterNote) || measureTicks / 4);
     const beatTicks = Math.max(1, quarterTicks * 4 / Math.max(1, Number(timeSignatureDenominator) || 4));
     const measureCount = Math.max(1, Math.ceil(songEnd / measureTicks));
-    const measuresPerSystem = 4;
+    const measuresPerSystem = 3;
     let measureWidth = 220;
     const left = 26;
 
@@ -17729,8 +17729,8 @@ function showStaffScoreStage3() {
     }
     // Keep the clef and key-signature area compact while leaving room for up to
     // seven key-signature symbols before the first measure.
-    const signatureX = left + 45;
-    const noteStartX = left + 145;
+    const signatureX = left + 34;
+    const noteStartX = left + 130;
     const staffTop = 126;
     const staffGap = 126;
     const lineGap = 10;
@@ -17801,6 +17801,31 @@ function showStaffScoreStage3() {
             if (diff < bestDiff) { best = item; bestDiff = diff; }
         }
         return { ...best, dotted: best.name.startsWith("dotted"), duration };
+    }
+
+    // Rests are shown without augmentation dots for visual clarity. Select the
+    // closest undotted rest value while keeping note durations unchanged.
+    function restDurationInfo(note) {
+        const duration = Math.max(1, Number(note.stop) - Number(note.start));
+        const units = [
+            { q: 4, name: "whole", head: "open", flags: 0 },
+            { q: 2, name: "half", head: "open", flags: 0 },
+            { q: 1, name: "quarter", head: "filled", flags: 0 },
+            { q: 0.5, name: "eighth", head: "filled", flags: 1 },
+            { q: 0.25, name: "sixteenth", head: "filled", flags: 2 },
+            { q: 0.125, name: "thirty-second", head: "filled", flags: 3 }
+        ];
+        const q = duration / quarterTicks;
+        let best = units[0];
+        let bestDiff = Infinity;
+        for (const item of units) {
+            const diff = Math.abs(q - item.q);
+            if (diff < bestDiff || (Math.abs(diff - bestDiff) < 1e-9 && item.q < best.q)) {
+                best = item;
+                bestDiff = diff;
+            }
+        }
+        return { ...best, dotted: false, duration };
     }
 
     function drawLedgerLines(x, y, baseY, step, isTreble) {
@@ -17999,48 +18024,25 @@ function showStaffScoreStage3() {
         // Draw rests with Canvas paths rather than Unicode music glyphs.
         // This avoids missing-glyph boxes on systems without a music notation font.
         function drawRestGlyph(x, y, info) {
+            // Use the dedicated Unicode musical-rest symbols rather than
+            // approximate hand-drawn shapes. No augmentation dots are shown.
+            const restCodePoints = {
+                whole: 0x1D13A,
+                half: 0x1D13B,
+                quarter: 0x1D13C,
+                eighth: 0x1D13D,
+                sixteenth: 0x1D13E,
+                "thirty-second": 0x1D13F
+            };
+            const codePoint = restCodePoints[info.name] ?? restCodePoints.quarter;
             ctx.save();
-            ctx.strokeStyle = "#111";
+            ctx.font = "30px serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
             ctx.fillStyle = "#111";
-            ctx.lineWidth = 1.8;
-            ctx.lineCap = "round";
-            ctx.lineJoin = "round";
-            const name = info.name;
-            if (name === "whole" || name === "half" || name === "dotted-half") {
-                // Whole rest hangs below the middle staff line; half rest sits above it.
-                const whole = name === "whole";
-                ctx.fillRect(x - 5, y + (whole ? -1 : -7), 10, 6);
-            } else if (name === "quarter" || name === "dotted-quarter") {
-                // Conventional zig-zag quarter-rest silhouette.
-                ctx.beginPath();
-                ctx.moveTo(x + 2, y - 13);
-                ctx.lineTo(x - 3, y - 5);
-                ctx.lineTo(x + 3, y - 1);
-                ctx.lineTo(x - 3, y + 7);
-                ctx.lineTo(x + 2, y + 13);
-                ctx.stroke();
-                ctx.beginPath();
-                ctx.arc(x - 2, y + 14, 2.2, 0, Math.PI * 2);
-                ctx.fill();
-            } else {
-                const flagCount = name === "thirty-second" ? 3 : name === "sixteenth" ? 2 : 1;
-                ctx.beginPath();
-                ctx.moveTo(x - 1, y + 10);
-                ctx.lineTo(x + 3, y - 12);
-                ctx.stroke();
-                for (let i = 0; i < flagCount; i++) {
-                    const yy = y - 10 + i * 7;
-                    ctx.beginPath();
-                    ctx.moveTo(x + 3, yy);
-                    ctx.bezierCurveTo(x + 14, yy + 1, x + 12, yy + 8, x + 5, yy + 10);
-                    ctx.stroke();
-                }
-            }
-            if (info.dotted) {
-                ctx.beginPath();
-                ctx.arc(x + 9, y - 1, 1.8, 0, Math.PI * 2);
-                ctx.fill();
-            }
+            // Whole and half rests sit on opposite sides of the middle line.
+            const restY = info.name === "whole" ? y + 5 : info.name === "half" ? y - 5 : y;
+            ctx.fillText(String.fromCodePoint(codePoint), x, restY);
             ctx.restore();
         }
         function drawRest(startTick, stopTick, voiceKey) {
@@ -18054,7 +18056,7 @@ function showStaffScoreStage3() {
                 const barEnd = Math.min(stopTick, (measure + 1) * measureTicks);
                 const duration = barEnd - cursor;
                 const fakeNote = { start: cursor, stop: barEnd };
-                const info = noteDurationInfo(fakeNote);
+                const info = restDurationInfo(fakeNote);
                 const measureX = noteStartX + (measure - firstMeasure) * measureWidth;
                 const x = measureX + 14 + ((cursor % measureTicks) / measureTicks) * (measureWidth - 14);
                 const isRight = voiceKey === rightVoiceKey;
@@ -18109,10 +18111,14 @@ function showStaffScoreStage3() {
             const beatA = Math.floor((Number(na.start) % measureTicks) / beamBeatTicks);
             const beatB = Math.floor((Number(nb.start) % measureTicks) / beamBeatTicks);
             const sameBeat = measureA === measureB && beatA === beatB;
-            // A rest or a gap interrupts the beam. Bar lines and beat boundaries
-            // are also hard boundaries, regardless of the note count.
-            const adjacent = Math.abs(Number(na.stop) - Number(nb.start)) <= 1;
-            return sameBeat && adjacent && a.isTreble === b.isTreble && a.stemUp === b.stemUp;
+            // Notes in the same beat are normally joined into one beam.
+            // A genuine rest/gap, barline, beat boundary, staff change, or
+            // stem-direction change still starts a new group. A tiny timing
+            // discrepancy is tolerated to avoid accidental visual splits.
+            const gap = Number(nb.start) - Number(na.stop);
+            const timingTolerance = Math.max(1, beamBeatTicks * 0.04);
+            const continuous = gap <= timingTolerance;
+            return sameBeat && continuous && a.isTreble === b.isTreble && a.stemUp === b.stemUp;
         }
         for (const voiceItems of beamCandidatesByVoice.values()) {
             voiceItems.sort((a, b) => Number(a.note.start) - Number(b.note.start) || a.x - b.x);
