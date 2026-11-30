@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp352
+demp353
 </title>
 <style>
 
@@ -18142,12 +18142,12 @@ function showStaffScoreStage3() {
 
         // Calculate the beat unit before assigning stem directions so the
         // direction decision and beam grouping use exactly the same beat map.
-        const numerator = Math.max(1, Number(beatsPerMeasure) || 4);
-        const denominator = Math.max(1, Number(timeSignatureDenominator) || 4);
-        const simpleBeatTicks = Math.max(1, quarterTicks * 4 / denominator);
-        const beamBeatTicks = numerator >= 6 && numerator % 3 === 0 && denominator >= 8
-            ? simpleBeatTicks * 3
-            : simpleBeatTicks;
+        const stemBeatNumerator = Math.max(1, Number(beatsPerMeasure) || 4);
+        const stemBeatDenominator = Math.max(1, Number(timeSignatureDenominator) || 4);
+        const stemSimpleBeatTicks = Math.max(1, quarterTicks * 4 / stemBeatDenominator);
+        const stemBeatTicks = stemBeatNumerator >= 6 && stemBeatNumerator % 3 === 0 && stemBeatDenominator >= 8
+            ? stemSimpleBeatTicks * 3
+            : stemSimpleBeatTicks;
 
         // Choose one stem direction for every note in each voice, measure,
         // beat, and staff. Use the beat's average pitch position; when it lies
@@ -18156,7 +18156,7 @@ function showStaffScoreStage3() {
         for (const item of rendered) {
             const voiceKey = String(item.note.track) + ":" + String(item.note.channel);
             const measure = Math.floor(Number(item.note.start) / measureTicks);
-            const beat = Math.floor((Number(item.note.start) % measureTicks) / beamBeatTicks);
+            const beat = Math.floor((Number(item.note.start) % measureTicks) / stemBeatTicks);
             const key = voiceKey + ":" + measure + ":" + beat + ":" + (item.isTreble ? "T" : "B");
             const acc = beatStemStats.get(key) || { total: 0, count: 0, firstY: item.y, baseY: item.baseY };
             acc.total += item.y;
@@ -18205,7 +18205,7 @@ function showStaffScoreStage3() {
             if (info.name !== "whole") {
                 const voiceKey = String(item.note.track) + ":" + String(item.note.channel);
                 const measure = Math.floor(Number(item.note.start) / measureTicks);
-                const beat = Math.floor((Number(item.note.start) % measureTicks) / beamBeatTicks);
+                const beat = Math.floor((Number(item.note.start) % measureTicks) / stemBeatTicks);
                 const directionKey = voiceKey + ":" + measure + ":" + beat + ":" + (item.isTreble ? "T" : "B");
                 const stemUp = beatStemDirections.has(directionKey)
                     ? beatStemDirections.get(directionKey)
