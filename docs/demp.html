@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp340
+demp342
 </title>
 <style>
 
@@ -17903,9 +17903,12 @@ function showStaffScoreStage3() {
                 ctx.font = "30px serif";
                 ctx.fillText("C", x + 9, topY + 31);
             } else {
+                // Fit each numeral within its own staff interval:
+                // numerator between the top and middle lines, denominator
+                // between the middle and bottom lines (20px per interval).
                 ctx.font = "16px Arial";
-                ctx.fillText(String(numerator), x + 9, topY + 20);
-                ctx.fillText(String(denominator), x + 9, topY + 39);
+                ctx.fillText(String(numerator), x + 9, topY + 15);
+                ctx.fillText(String(denominator), x + 9, topY + 35);
             }
             ctx.restore();
         }
