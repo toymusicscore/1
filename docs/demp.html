@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp361
+demp362
 </title>
 <style>
 
@@ -405,9 +405,6 @@ demp361
 	<option value="5"> Shape Measure </option>
 	<option value="8"> Staff Score (Stage 3) </option>
 	</select>
-<br>
-<label style="font-size:70%">Key-signature change weight (W)</label>
-<input type="number" id="stage3KeyChangeWeight" value="3" min="0" step="any" style="width:55px">
 <br>
 <label style="font-size:70%">Minimum duration for modulation</label>
 <select id="stage3ModulationMeasures" onchange="showStaffScoreStage3()" style="width:55px">
@@ -17584,23 +17581,15 @@ function stage3SpellingForMidi(midi, segment) {
     };
 }
 
-function stage3AccidentalCost(notes, segment, signature) {
-    const keyAlter = stage3KeySignatureAlterations(signature);
-    let count = 0;
-    for (const note of notes) {
-        const spelling = stage3SpellingForMidi(Number(note.midi), segment);
-        if (spelling.alteration !== keyAlter[spelling.letter]) count++;
-    }
-    return count;
-}
-
 function stage3ApplyModulationDuration(segments, minimumMeasures, measureTicks) {
-    // Stage 2 keys are estimated per Stage 1 segment. Join adjacent segments
-    // carrying the same key, then accept a new key only if its uninterrupted
-    // run reaches the selected duration. The original estKey/rootPc remain
-    // untouched for note spelling and key labels; signatureKey controls only
-    // the key signature considered by the Stage 3 optimizer.
-    const thresholdTicks = Math.max(1, minimumMeasures) * Math.max(1, measureTicks);
+    // A key change is confirmed only after the same estimated key has
+    // continued for the selected number of measures. If the run starts in
+    // the middle of a measure, keep the old key signature until the next
+    // barline; the notes before that barline are written with accidentals.
+    // The estimated key/scale labels remain attached to their original
+    // Stage 1/2 segments and are not shifted.
+    const ticksPerMeasure = Math.max(1, Number(measureTicks) || 1);
+    const thresholdTicks = Math.max(1, minimumMeasures) * ticksPerMeasure;
     const ordered = segments.slice().sort((a, b) => a.startTick - b.startTick);
     const runs = [];
 
@@ -17621,88 +17610,83 @@ function stage3ApplyModulationDuration(segments, minimumMeasures, measureTicks) 
         }
     }
 
+    // Build a timeline of signature-key changes. The first known key sets
+    // the initial signature; later keys become eligible at the next barline
+    // after their candidate run begins, once the duration threshold is met.
+    const changes = [];
     let activeKey = null;
     let activeRootPc = null;
+
     for (const run of runs) {
         const first = run.items[0];
-        if (!run.key) {
-            for (const item of run.items) {
-                item.signatureKey = activeKey;
-                item.signatureRootPc = activeRootPc;
-            }
-            continue;
-        }
+        if (!run.key) continue;
 
         if (activeKey === null) {
             activeKey = run.key;
             activeRootPc = first.rootPc;
-        } else if (run.key !== activeKey && (run.endTick - run.startTick) >= thresholdTicks) {
-            // Retroactively apply the new signature from the first segment
-            // where this uninterrupted new-key run began.
-            activeKey = run.key;
-            activeRootPc = first.rootPc;
+            changes.push({ tick: run.startTick, key: activeKey, rootPc: activeRootPc });
+            continue;
         }
 
-        for (const item of run.items) {
-            item.signatureKey = activeKey;
-            item.signatureRootPc = activeRootPc;
+        if (run.key === activeKey) continue;
+        if ((run.endTick - run.startTick) < thresholdTicks) continue;
+
+        const measureIndex = Math.ceil((run.startTick - 1e-7) / ticksPerMeasure);
+        const signatureTick = measureIndex * ticksPerMeasure;
+        activeKey = run.key;
+        activeRootPc = first.rootPc;
+        changes.push({ tick: signatureTick, key: activeKey, rootPc: activeRootPc });
+    }
+
+    // Split Stage 1/2 segments at signature-change barlines. This allows the
+    // score to show the new estimated key label at its true onset while the
+    // key signature itself changes only at the following measure boundary.
+    const result = [];
+    let currentKey = null;
+    let currentRootPc = null;
+    let changeIndex = 0;
+
+    for (const segment of ordered) {
+        const boundaries = [segment.startTick];
+        while (changeIndex < changes.length && changes[changeIndex].tick <= segment.startTick) {
+            currentKey = changes[changeIndex].key;
+            currentRootPc = changes[changeIndex].rootPc;
+            changeIndex++;
+        }
+        let scanIndex = changeIndex;
+        while (scanIndex < changes.length && changes[scanIndex].tick < segment.endTick) {
+            if (changes[scanIndex].tick > segment.startTick) boundaries.push(changes[scanIndex].tick);
+            scanIndex++;
+        }
+        boundaries.push(segment.endTick);
+
+        for (let i = 0; i < boundaries.length - 1; i++) {
+            const partStart = boundaries[i];
+            const partEnd = boundaries[i + 1];
+            while (changeIndex < changes.length && changes[changeIndex].tick <= partStart) {
+                currentKey = changes[changeIndex].key;
+                currentRootPc = changes[changeIndex].rootPc;
+                changeIndex++;
+            }
+            result.push({
+                ...segment,
+                startTick: partStart,
+                endTick: partEnd,
+                signatureKey: currentKey,
+                signatureRootPc: currentRootPc
+            });
         }
     }
 
-    return ordered;
+    return result;
 }
 
-function stage3ChooseSignatures(segments, notes, weight) {
-    // Dynamic programming: at each segment either retain the previous
-    // signature or adopt the signature implied by this segment's estimated key.
-    const usable = segments.map((seg, index) => {
-        const own = stage3GetSignatureForKey(seg);
-        const segNotes = notes.filter(n =>
-            Number(n.start) >= seg.startTick && Number(n.start) < seg.endTick
-        );
-        return { seg, own, notes: segNotes, index };
-    });
-
-    let states = new Map();
-    states.set("none", { cost: 0, changes: 0, path: [] });
-
-    for (const item of usable) {
-        const next = new Map();
-        for (const state of states.values()) {
-            const previous = state.path.length
-                ? state.path[state.path.length - 1]
-                : null;
-            const choices = [];
-            if (previous) choices.push(previous);
-            if (item.own && (!previous || item.own.id !== previous.id)) choices.push(item.own);
-            if (!previous && !item.own) choices.push(null);
-            if (previous && !item.own) choices.push(previous);
-
-            for (const choice of choices) {
-                const changed = !!previous && !!choice && previous.id !== choice.id;
-                const accidentalCount = stage3AccidentalCost(item.notes, item.seg, choice);
-                const total = state.cost + accidentalCount + (changed ? weight : 0);
-                const path = state.path.concat([choice]);
-                const key = choice ? choice.id : "none";
-                const candidate = {
-                    cost: total,
-                    changes: state.changes + (changed ? 1 : 0),
-                    path
-                };
-                const old = next.get(key);
-                if (!old || candidate.cost < old.cost) next.set(key, candidate);
-            }
-        }
-        states = next;
-    }
-
-    let best = null;
-    for (const state of states.values()) {
-        if (!best || state.cost < best.cost) best = state;
-    }
-    return usable.map((item, i) => ({
-        ...item,
-        signature: best?.path[i] ?? null
+function stage3ChooseSignatures(segments) {
+    // Key signatures are determined only by the confirmed modulation timeline.
+    // No accidental-count optimization or key-change weight is applied.
+    return segments.map(seg => ({
+        seg,
+        signature: stage3GetSignatureForKey(seg)
     }));
 }
 
@@ -17721,8 +17705,6 @@ function showStaffScoreStage3() {
         keyEstimationStage12();
     }
 
-    const weightInput = $("stage3KeyChangeWeight");
-    const weight = Math.max(0, Number(weightInput?.value ?? 3) || 0);
     const notes = scoreData.slice().sort((a, b) => Number(a.start) - Number(b.start));
     const songEnd = notes.reduce((m, n) => Math.max(m, Number(n.stop) || Number(n.start)), 0);
     const rawSegments = estimatedKeySegments.slice().sort((a, b) => a.startTick - b.startTick);
@@ -17748,13 +17730,13 @@ function showStaffScoreStage3() {
         1,
         Math.min(4, Math.round(Number(modulationInput?.value ?? 2) || 2))
     );
-    stage3ApplyModulationDuration(
+    const signatureSegments = stage3ApplyModulationDuration(
         segments,
         minimumModulationMeasures,
         Math.max(1, Number(ticksPerMeasure) || 1920)
     );
 
-    const chosen = stage3ChooseSignatures(segments, notes, weight);
+    const chosen = stage3ChooseSignatures(signatureSegments);
     // The first known key signature establishes the score's initial key.
     // If Stage 1 leaves an unresolved leading interval, do not postpone the
     // first key signature until that interval ends (which would look like a
@@ -17890,8 +17872,8 @@ function showStaffScoreStage3() {
     ctx.font = "bold 18px Arial";
     ctx.fillText("Staff Score — Stage 3", 18, 27);
     ctx.font = "12px Arial";
-    ctx.fillText("Key names: Stage 2  |  Key-signature cost: C = Nₐ + W × Nₖ  |  W = " + weight +
-        "  |  Modulation duration = " + minimumModulationMeasures + " measure(s)", 18, 49);
+    ctx.fillText("Key names: Stage 2  |  Modulation duration = " + minimumModulationMeasures +
+        " measure(s); key signature changes at next barline", 18, 49);
 
     const sharpNames = ["F", "C", "G", "D", "A", "E", "B"];
     const flatNames = ["B", "E", "A", "D", "G", "C", "F"];
