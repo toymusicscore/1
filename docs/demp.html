@@ -17673,7 +17673,7 @@ function showStaffScoreStage3() {
     const quarterTicks = Math.max(1, Number(ticksPerQuarterNote) || measureTicks / 4);
     const beatTicks = Math.max(1, quarterTicks * 4 / Math.max(1, Number(timeSignatureDenominator) || 4));
     const measureCount = Math.max(1, Math.ceil(songEnd / measureTicks));
-    const measuresPerSystem = 3;
+    const measuresPerSystem = 2;
     let measureWidth = 220;
     const left = 26;
 
@@ -18003,6 +18003,30 @@ function showStaffScoreStage3() {
             accidentalAtBar.set(accidentalKey, spelling.alteration);
             rendered.push({ note, x, y: yy, step, baseY, isTreble, spelling, accidental, info: noteDurationInfo(note) });
         }
+
+        // Connect simultaneous right- and left-hand onsets with a light dotted
+        // guide in the inter-staff gap only. Chords at the same onset share one
+        // connector, keeping the notation clear and avoiding notehead collisions.
+        const onsetHands = new Map();
+        for (const item of rendered) {
+            const tick = Number(item.note.start) || 0;
+            if (!onsetHands.has(tick)) onsetHands.set(tick, { x: item.x, treble: false, bass: false });
+            const hands = onsetHands.get(tick);
+            if (item.isTreble) hands.treble = true;
+            else hands.bass = true;
+        }
+        ctx.save();
+        ctx.strokeStyle = "#666";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 3]);
+        for (const hands of onsetHands.values()) {
+            if (!hands.treble || !hands.bass) continue;
+            ctx.beginPath();
+            ctx.moveTo(hands.x, trebleY + 4 * lineGap + 5);
+            ctx.lineTo(hands.x, bassY - 5);
+            ctx.stroke();
+        }
+        ctx.restore();
 
         // Draw noteheads, ledger lines, accidentals, stems, and flags.
         for (const item of rendered) {
