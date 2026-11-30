@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp363
+demp364
 </title>
 <style>
 
@@ -17572,11 +17572,12 @@ function stage3SpellingForMidi(midi, segment) {
     };
 }
 
-function stage3BuildSignatureTimeline(segments, measureTicks) {
+function stage3BuildSignatureTimeline(segments, measureTicks, measuresPerSystem) {
     // Every Stage 2 key change is reflected in the score. The key name remains
-    // at its exact estimated onset; the key signature changes at the next
-    // barline. Notes between those positions use accidentals.
+    // at its exact estimated onset; the key signature changes at the beginning
+    // of the next staff-score line. Notes before that line use accidentals.
     const ticksPerMeasure = Math.max(1, Number(measureTicks) || 1);
+    const ticksPerSystem = ticksPerMeasure * Math.max(1, Number(measuresPerSystem) || 1);
     const ordered = segments.slice().sort((a, b) => a.startTick - b.startTick);
     const runs = [];
 
@@ -17597,8 +17598,8 @@ function stage3BuildSignatureTimeline(segments, measureTicks) {
         }
     }
 
-    // If several key changes occur in one measure, the last estimated key
-    // before the next barline determines the signature at that barline.
+    // If several key changes occur on one staff-score line, the last estimated key
+    // before the next line determines the signature at that line start.
     const changesByTick = new Map();
     let latestEstimatedKey = null;
     for (const run of runs) {
@@ -17606,8 +17607,8 @@ function stage3BuildSignatureTimeline(segments, measureTicks) {
         const first = run.items[0];
         if (latestEstimatedKey === null) {
             latestEstimatedKey = run.key;
-            changesByTick.set(run.startTick, {
-                tick: run.startTick,
+            changesByTick.set(0, {
+                tick: 0,
                 key: run.key,
                 rootPc: first.rootPc
             });
@@ -17615,8 +17616,8 @@ function stage3BuildSignatureTimeline(segments, measureTicks) {
         }
         if (run.key === latestEstimatedKey) continue;
         latestEstimatedKey = run.key;
-        const measureIndex = Math.ceil((run.startTick - 1e-7) / ticksPerMeasure);
-        const signatureTick = measureIndex * ticksPerMeasure;
+        const lineIndex = Math.ceil((run.startTick - 1e-7) / ticksPerSystem);
+        const signatureTick = lineIndex * ticksPerSystem;
         changesByTick.set(signatureTick, {
             tick: signatureTick,
             key: run.key,
@@ -17625,7 +17626,7 @@ function stage3BuildSignatureTimeline(segments, measureTicks) {
     }
     const changes = [...changesByTick.values()].sort((a, b) => a.tick - b.tick);
 
-    // Split Stage 1/2 segments at signature-change barlines, while preserving
+    // Split Stage 1/2 segments at signature-change line starts, while preserving
     // each segment's original estimated key and its exact display boundary.
     const result = [];
     let currentKey = null;
@@ -17711,9 +17712,12 @@ function showStaffScoreStage3() {
         }
     }
 
+    const measuresPerSystemInput = Number($("stage3MeasuresPerSystem")?.value ?? 2);
+    const measuresPerSystem = Math.max(1, Math.min(4, Math.round(measuresPerSystemInput) || 2));
     const signatureSegments = stage3BuildSignatureTimeline(
         segments,
-        Math.max(1, Number(ticksPerMeasure) || 1920)
+        Math.max(1, Number(ticksPerMeasure) || 1920),
+        measuresPerSystem
     );
 
     const chosen = stage3ChooseSignatures(signatureSegments);
@@ -17732,8 +17736,6 @@ function showStaffScoreStage3() {
     const quarterTicks = Math.max(1, Number(ticksPerQuarterNote) || measureTicks / 4);
     const beatTicks = Math.max(1, quarterTicks * 4 / Math.max(1, Number(timeSignatureDenominator) || 4));
     const measureCount = Math.max(1, Math.ceil(songEnd / measureTicks));
-    const measuresPerSystemInput = Number($("stage3MeasuresPerSystem")?.value ?? 2);
-    const measuresPerSystem = Math.max(1, Math.min(4, Math.round(measuresPerSystemInput) || 2));
     let measureWidth = 220;
     const left = 26;
 
@@ -17852,7 +17854,7 @@ function showStaffScoreStage3() {
     ctx.font = "bold 18px Arial";
     ctx.fillText("Staff Score — Stage 3", 18, 27);
     ctx.font = "12px Arial";
-    ctx.fillText("Key names: Stage 2  |  Key signature changes at the next barline", 18, 49);
+    ctx.fillText("Key names: Stage 2  |  Key signature changes at the beginning of the next staff-score line", 18, 49);
 
     const sharpNames = ["F", "C", "G", "D", "A", "E", "B"];
     const flatNames = ["B", "E", "A", "D", "G", "C", "F"];
@@ -18101,7 +18103,8 @@ function showStaffScoreStage3() {
             }
         }
 
-        // Key names are placed above the staff; key signatures occupy the staff area.
+        // Key names are placed above the staff; key signatures are shown only
+        // at the beginning of each staff-score line to avoid crowding bar starts.
         const visibleSegments = chosen.filter(item => item.seg.startTick < systemEndTick && item.seg.endTick > systemStartTick);
         // Place key labels in separate rows when their horizontal spans overlap.
         // This prevents the initial estimated key (for example, CM) from being
@@ -18122,11 +18125,6 @@ function showStaffScoreStage3() {
             ctx.fillStyle = "#333";
             ctx.fillText(keyText, labelX, trebleY - 24 - labelRow * 14);
 
-            if (tick > systemStartTick && (item.signature?.id ?? "none") !== (systemSignature?.id ?? "none")) {
-                const sigX = noteStartX + measureOffset * measureWidth + 4;
-                drawKeySignature(item.signature, sigX, trebleY, bassY, systemSignature);
-                systemSignature = item.signature;
-            }
         }
 
         const rendered = [];
