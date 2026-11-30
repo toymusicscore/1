@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp339
+demp340
 </title>
 <style>
 
@@ -17658,6 +17658,17 @@ function showStaffScoreStage3() {
     }
 
     const chosen = stage3ChooseSignatures(segments, notes, weight);
+    // The first known key signature establishes the score's initial key.
+    // If Stage 1 leaves an unresolved leading interval, do not postpone the
+    // first key signature until that interval ends (which would look like a
+    // modulation at the beginning of the piece).
+    const firstKnownSignatureIndex = chosen.findIndex(item => item.signature);
+    if (firstKnownSignatureIndex > 0) {
+        const initialSignature = chosen[firstKnownSignatureIndex].signature;
+        for (let i = 0; i < firstKnownSignatureIndex; i++) {
+            chosen[i].signature = initialSignature;
+        }
+    }
     const measureTicks = Math.max(1, Number(ticksPerMeasure) || 1920);
     const quarterTicks = Math.max(1, Number(ticksPerQuarterNote) || measureTicks / 4);
     const beatTicks = Math.max(1, quarterTicks * 4 / Math.max(1, Number(timeSignatureDenominator) || 4));
@@ -17898,7 +17909,10 @@ function showStaffScoreStage3() {
             }
             ctx.restore();
         }
-        drawTimeSignature(signatureEndX + 9, trebleY + 1);
+        const timeSignatureX = signatureEndX + 9;
+        drawTimeSignature(timeSignatureX, trebleY + 1);
+        // Show the same time signature on both staves of the grand staff.
+        drawTimeSignature(timeSignatureX, bassY + 1);
 
         // Measure bars and labels. The first bar begins after the clefs/key signature.
         for (let m = firstMeasure; m <= lastMeasure; m++) {
