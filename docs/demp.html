@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp360
+demp361
 </title>
 <style>
 
@@ -408,6 +408,14 @@ demp360
 <br>
 <label style="font-size:70%">Key-signature change weight (W)</label>
 <input type="number" id="stage3KeyChangeWeight" value="3" min="0" step="any" style="width:55px">
+<br>
+<label style="font-size:70%">Minimum duration for modulation</label>
+<select id="stage3ModulationMeasures" onchange="showStaffScoreStage3()" style="width:55px">
+    <option value="1">1</option>
+    <option value="2" selected>2</option>
+    <option value="3">3</option>
+    <option value="4">4</option>
+</select> measures
 <br>
 <label style="font-size:70%">Measures per staff-score line</label>
 <select id="stage3MeasuresPerSystem" onchange="showStaffScoreStage3()" style="width:55px">
@@ -17505,12 +17513,17 @@ async function showDownloadPage(){
 // -----------------------------------------------------------------------------
 
 function stage3GetSignatureForKey(segment) {
-    if (!segment || segment.rootPc == null || !segment.estKey) return null;
+    if (!segment) return null;
+    // signatureKey may be held at the previous key until a new Stage 2 key
+    // has persisted for the user-selected minimum duration.
+    const keyName = segment.signatureKey ?? segment.estKey;
+    const rootPc = segment.signatureRootPc ?? segment.rootPc;
+    if (rootPc == null || !keyName) return null;
 
     // Relative major and natural minor share a key signature.
-    const majorRoot = segment.estKey.endsWith("m")
-        ? (segment.rootPc + 3) % 12
-        : segment.rootPc;
+    const majorRoot = keyName.endsWith("m")
+        ? (rootPc + 3) % 12
+        : rootPc;
 
     // Circle-of-fifths order: C G D A E B F# C# / F Bb Eb Ab Db Gb Cb.
     const sharpOrder = [5, 0, 7, 2, 9, 4, 11];
@@ -17550,7 +17563,14 @@ function stage3SpellingForMidi(midi, segment) {
         ["C",0], ["D",-1], ["D",0], ["E",-1], ["E",0], ["F",0],
         ["G",-1], ["G",0], ["A",-1], ["A",0], ["B",-1], ["B",0]
     ];
-    const sig = stage3GetSignatureForKey(segment);
+    // Enharmonic spelling follows the estimated musical key (Stage 2),
+    // not the possibly retained key signature selected for readability.
+    const spellingKey = {
+        ...segment,
+        signatureKey: segment.estKey,
+        signatureRootPc: segment.rootPc
+    };
+    const sig = stage3GetSignatureForKey(spellingKey);
     const flat = sig ? sig.type === "flat" : [1,3,6,8,10].includes(pc);
     const pair = (flat ? namesFlat : namesSharp)[pc];
     const letter = pair[0];
@@ -17572,6 +17592,64 @@ function stage3AccidentalCost(notes, segment, signature) {
         if (spelling.alteration !== keyAlter[spelling.letter]) count++;
     }
     return count;
+}
+
+function stage3ApplyModulationDuration(segments, minimumMeasures, measureTicks) {
+    // Stage 2 keys are estimated per Stage 1 segment. Join adjacent segments
+    // carrying the same key, then accept a new key only if its uninterrupted
+    // run reaches the selected duration. The original estKey/rootPc remain
+    // untouched for note spelling and key labels; signatureKey controls only
+    // the key signature considered by the Stage 3 optimizer.
+    const thresholdTicks = Math.max(1, minimumMeasures) * Math.max(1, measureTicks);
+    const ordered = segments.slice().sort((a, b) => a.startTick - b.startTick);
+    const runs = [];
+
+    for (const segment of ordered) {
+        const key = segment.estKey || null;
+        const previous = runs[runs.length - 1];
+        const contiguous = previous && Math.abs(previous.endTick - segment.startTick) < 1;
+        if (previous && contiguous && previous.key === key) {
+            previous.endTick = segment.endTick;
+            previous.items.push(segment);
+        } else {
+            runs.push({
+                key,
+                startTick: segment.startTick,
+                endTick: segment.endTick,
+                items: [segment]
+            });
+        }
+    }
+
+    let activeKey = null;
+    let activeRootPc = null;
+    for (const run of runs) {
+        const first = run.items[0];
+        if (!run.key) {
+            for (const item of run.items) {
+                item.signatureKey = activeKey;
+                item.signatureRootPc = activeRootPc;
+            }
+            continue;
+        }
+
+        if (activeKey === null) {
+            activeKey = run.key;
+            activeRootPc = first.rootPc;
+        } else if (run.key !== activeKey && (run.endTick - run.startTick) >= thresholdTicks) {
+            // Retroactively apply the new signature from the first segment
+            // where this uninterrupted new-key run began.
+            activeKey = run.key;
+            activeRootPc = first.rootPc;
+        }
+
+        for (const item of run.items) {
+            item.signatureKey = activeKey;
+            item.signatureRootPc = activeRootPc;
+        }
+    }
+
+    return ordered;
 }
 
 function stage3ChooseSignatures(segments, notes, weight) {
@@ -17664,6 +17742,17 @@ function showStaffScoreStage3() {
             segments.push({ startTick: segments[segments.length - 1].endTick, endTick: songEnd + 1, estKey: null, estScaleType: null, rootPc: null });
         }
     }
+
+    const modulationInput = $("stage3ModulationMeasures");
+    const minimumModulationMeasures = Math.max(
+        1,
+        Math.min(4, Math.round(Number(modulationInput?.value ?? 2) || 2))
+    );
+    stage3ApplyModulationDuration(
+        segments,
+        minimumModulationMeasures,
+        Math.max(1, Number(ticksPerMeasure) || 1920)
+    );
 
     const chosen = stage3ChooseSignatures(segments, notes, weight);
     // The first known key signature establishes the score's initial key.
@@ -17801,7 +17890,8 @@ function showStaffScoreStage3() {
     ctx.font = "bold 18px Arial";
     ctx.fillText("Staff Score — Stage 3", 18, 27);
     ctx.font = "12px Arial";
-    ctx.fillText("Key names: Stage 2  |  Key-signature cost: C = Nₐ + W × Nₖ  |  W = " + weight, 18, 49);
+    ctx.fillText("Key names: Stage 2  |  Key-signature cost: C = Nₐ + W × Nₖ  |  W = " + weight +
+        "  |  Modulation duration = " + minimumModulationMeasures + " measure(s)", 18, 49);
 
     const sharpNames = ["F", "C", "G", "D", "A", "E", "B"];
     const flatNames = ["B", "E", "A", "D", "G", "C", "F"];
