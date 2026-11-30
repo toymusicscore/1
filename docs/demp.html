@@ -18140,25 +18140,37 @@ function showStaffScoreStage3() {
         }
         ctx.restore();
 
-        // Choose one stem direction for beamable notes within each voice and beat.
-        // This prevents a beam run from breaking merely because adjacent pitches
-        // fall on opposite sides of the staff's middle area.
-        const beamStemAverages = new Map();
+        // Calculate the beat unit before assigning stem directions so the
+        // direction decision and beam grouping use exactly the same beat map.
+        const numerator = Math.max(1, Number(beatsPerMeasure) || 4);
+        const denominator = Math.max(1, Number(timeSignatureDenominator) || 4);
+        const simpleBeatTicks = Math.max(1, quarterTicks * 4 / denominator);
+        const beamBeatTicks = numerator >= 6 && numerator % 3 === 0 && denominator >= 8
+            ? simpleBeatTicks * 3
+            : simpleBeatTicks;
+
+        // Choose one stem direction for every note in each voice, measure,
+        // beat, and staff. Use the beat's average pitch position; when it lies
+        // exactly around the staff middle, use the first note as the tie-breaker.
+        const beatStemStats = new Map();
         for (const item of rendered) {
-            const info = item.info;
-            if (!(info.flags > 0)) continue;
             const voiceKey = String(item.note.track) + ":" + String(item.note.channel);
             const measure = Math.floor(Number(item.note.start) / measureTicks);
             const beat = Math.floor((Number(item.note.start) % measureTicks) / beamBeatTicks);
             const key = voiceKey + ":" + measure + ":" + beat + ":" + (item.isTreble ? "T" : "B");
-            const acc = beamStemAverages.get(key) || { total: 0, count: 0, baseY: item.baseY };
+            const acc = beatStemStats.get(key) || { total: 0, count: 0, firstY: item.y, baseY: item.baseY };
             acc.total += item.y;
             acc.count += 1;
-            beamStemAverages.set(key, acc);
+            beatStemStats.set(key, acc);
         }
-        const beamStemDirections = new Map();
-        for (const [key, acc] of beamStemAverages) {
-            beamStemDirections.set(key, acc.total / acc.count > acc.baseY + 20);
+        const beatStemDirections = new Map();
+        for (const [key, acc] of beatStemStats) {
+            const middleY = acc.baseY + 2 * lineGap;
+            const averageY = acc.total / acc.count;
+            const referenceY = Math.abs(averageY - middleY) < 0.5 ? acc.firstY : averageY;
+            // Notes predominantly above the middle line have downward stems;
+            // notes below it have upward stems.
+            beatStemDirections.set(key, referenceY > middleY);
         }
 
         // Draw noteheads, ledger lines, accidentals, stems, and flags.
@@ -18195,9 +18207,9 @@ function showStaffScoreStage3() {
                 const measure = Math.floor(Number(item.note.start) / measureTicks);
                 const beat = Math.floor((Number(item.note.start) % measureTicks) / beamBeatTicks);
                 const directionKey = voiceKey + ":" + measure + ":" + beat + ":" + (item.isTreble ? "T" : "B");
-                const stemUp = item.info.flags > 0 && beamStemDirections.has(directionKey)
-                    ? beamStemDirections.get(directionKey)
-                    : y > baseY + 20;
+                const stemUp = beatStemDirections.has(directionKey)
+                    ? beatStemDirections.get(directionKey)
+                    : y > baseY + 2 * lineGap;
                 const stemX = x + (stemUp ? 5.5 : -5.5);
                 const stemEndY = y + (stemUp ? -30 : 30);
                 ctx.beginPath();
@@ -18298,14 +18310,7 @@ function showStaffScoreStage3() {
             if (!beamCandidatesByVoice.has(voiceKey)) beamCandidatesByVoice.set(voiceKey, []);
             beamCandidatesByVoice.get(voiceKey).push(item);
         }
-        // Compound meters (6/8, 9/8, 12/8, etc.) are grouped by dotted beats;
-        // other meters use the denominator beat as the primary grouping unit.
-        const numerator = Math.max(1, Number(beatsPerMeasure) || 4);
-        const denominator = Math.max(1, Number(timeSignatureDenominator) || 4);
-        const simpleBeatTicks = Math.max(1, quarterTicks * 4 / denominator);
-        const beamBeatTicks = numerator >= 6 && numerator % 3 === 0 && denominator >= 8
-            ? simpleBeatTicks * 3
-            : simpleBeatTicks;
+        // Use the same beat unit as the stem-direction calculation above.
         const beamGroups = [];
         function sameBeamRun(a, b) {
             const na = a.note, nb = b.note;
