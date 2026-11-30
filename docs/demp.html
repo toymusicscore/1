@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp365
+demp366
 </title>
 <style>
 
@@ -17572,109 +17572,27 @@ function stage3SpellingForMidi(midi, segment) {
     };
 }
 
-function stage3BuildSignatureTimeline(segments, measureTicks, measuresPerSystem) {
-    // Every Stage 2 key change is reflected in the score. The key name remains
-    // at its exact estimated onset; the key signature changes at the beginning
-    // of the next staff-score line. Notes before that line use accidentals.
-    const ticksPerMeasure = Math.max(1, Number(measureTicks) || 1);
-    const ticksPerSystem = ticksPerMeasure * Math.max(1, Number(measuresPerSystem) || 1);
+function stage3BuildSignatureTimeline(segments) {
+    // Keep one fixed key signature for the entire score. Stage 2 key names
+    // remain attached to their original segments and are displayed independently.
     const ordered = segments.slice().sort((a, b) => a.startTick - b.startTick);
-    const runs = [];
+    const firstKnown = ordered.find(segment => segment.estKey && segment.rootPc != null);
+    const fixedSignatureKey = firstKnown?.estKey ?? null;
+    const fixedSignatureRootPc = firstKnown?.rootPc ?? null;
 
-    for (const segment of ordered) {
-        const key = segment.estKey || null;
-        const previous = runs[runs.length - 1];
-        const contiguous = previous && Math.abs(previous.endTick - segment.startTick) < 1;
-        if (previous && contiguous && previous.key === key) {
-            previous.endTick = segment.endTick;
-            previous.items.push(segment);
-        } else {
-            runs.push({
-                key,
-                startTick: segment.startTick,
-                endTick: segment.endTick,
-                items: [segment]
-            });
-        }
-    }
-
-    // If several key changes occur on one staff-score line, the last estimated key
-    // before the next line determines the signature at that line start.
-    const changesByTick = new Map();
-    let latestEstimatedKey = null;
-    for (const run of runs) {
-        if (!run.key) continue;
-        const first = run.items[0];
-        if (latestEstimatedKey === null) {
-            latestEstimatedKey = run.key;
-            changesByTick.set(0, {
-                tick: 0,
-                key: run.key,
-                rootPc: first.rootPc
-            });
-            continue;
-        }
-        if (run.key === latestEstimatedKey) continue;
-        latestEstimatedKey = run.key;
-        const lineIndex = Math.ceil((run.startTick - 1e-7) / ticksPerSystem);
-        const signatureTick = lineIndex * ticksPerSystem;
-        changesByTick.set(signatureTick, {
-            tick: signatureTick,
-            key: run.key,
-            rootPc: first.rootPc
-        });
-    }
-    const changes = [...changesByTick.values()].sort((a, b) => a.tick - b.tick);
-
-    // Split Stage 1/2 segments at signature-change line starts, while preserving
-    // each segment's original estimated key and its exact display boundary.
-    const result = [];
-    let currentKey = null;
-    let currentRootPc = null;
-    let changeIndex = 0;
-
-    for (const segment of ordered) {
-        const boundaries = [segment.startTick];
-        while (changeIndex < changes.length && changes[changeIndex].tick <= segment.startTick) {
-            currentKey = changes[changeIndex].key;
-            currentRootPc = changes[changeIndex].rootPc;
-            changeIndex++;
-        }
-        let scanIndex = changeIndex;
-        while (scanIndex < changes.length && changes[scanIndex].tick < segment.endTick) {
-            if (changes[scanIndex].tick > segment.startTick) boundaries.push(changes[scanIndex].tick);
-            scanIndex++;
-        }
-        boundaries.push(segment.endTick);
-
-        for (let i = 0; i < boundaries.length - 1; i++) {
-            const partStart = boundaries[i];
-            const partEnd = boundaries[i + 1];
-            while (changeIndex < changes.length && changes[changeIndex].tick <= partStart) {
-                currentKey = changes[changeIndex].key;
-                currentRootPc = changes[changeIndex].rootPc;
-                changeIndex++;
-            }
-            result.push({
-                ...segment,
-                startTick: partStart,
-                endTick: partEnd,
-                signatureKey: currentKey,
-                signatureRootPc: currentRootPc
-            });
-        }
-    }
-
-    return result;
+    return ordered.map(segment => ({
+        ...segment,
+        signatureKey: fixedSignatureKey,
+        signatureRootPc: fixedSignatureRootPc
+    }));
 }
 
 function stage3ChooseSignatures(segments) {
-    // Key signatures are determined only by the confirmed modulation timeline.
-    // No accidental-count optimization or key-change weight is applied.
-    return segments.map(seg => ({
-        seg,
-        signature: stage3GetSignatureForKey(seg)
-    }));
+    // The initial estimated key determines the single key signature used
+    // throughout the score. Later Stage 2 key changes never alter it.
+    const firstKnown = segments.find(seg => seg.estKey && seg.rootPc != null);
+    const fixedSignature = firstKnown ? stage3GetSignatureForKey(firstKnown) : null;
+    return segments.map(seg => ({ seg, signature: fixedSignature }));
 }
 
 function showStaffScoreStage3() {
@@ -17714,24 +17632,8 @@ function showStaffScoreStage3() {
 
     const measuresPerSystemInput = Number($("stage3MeasuresPerSystem")?.value ?? 2);
     const measuresPerSystem = Math.max(1, Math.min(4, Math.round(measuresPerSystemInput) || 2));
-    const signatureSegments = stage3BuildSignatureTimeline(
-        segments,
-        Math.max(1, Number(ticksPerMeasure) || 1920),
-        measuresPerSystem
-    );
-
+    const signatureSegments = stage3BuildSignatureTimeline(segments);
     const chosen = stage3ChooseSignatures(signatureSegments);
-    // The first known key signature establishes the score's initial key.
-    // If Stage 1 leaves an unresolved leading interval, do not postpone the
-    // first key signature until that interval ends (which would look like a
-    // modulation at the beginning of the piece).
-    const firstKnownSignatureIndex = chosen.findIndex(item => item.signature);
-    if (firstKnownSignatureIndex > 0) {
-        const initialSignature = chosen[firstKnownSignatureIndex].signature;
-        for (let i = 0; i < firstKnownSignatureIndex; i++) {
-            chosen[i].signature = initialSignature;
-        }
-    }
     const measureTicks = Math.max(1, Number(ticksPerMeasure) || 1920);
     const quarterTicks = Math.max(1, Number(ticksPerQuarterNote) || measureTicks / 4);
     const beatTicks = Math.max(1, quarterTicks * 4 / Math.max(1, Number(timeSignatureDenominator) || 4));
@@ -17754,10 +17656,7 @@ function showStaffScoreStage3() {
     function onsetExtraOffset(tick, measure) {
         const item = chosen.find(s => tick >= s.seg.startTick && tick < s.seg.endTick) || chosen[0];
         const systemStart = Math.floor(measure / measuresPerSystem) * measuresPerSystem * measureTicks;
-        const previous = chosen.find(s => s.seg.endTick === item?.seg.startTick);
-        const signatureChanged = (item?.signature?.id ?? "none") !== (previous?.signature?.id ?? "none");
-        return item && Math.abs(tick - Number(item.seg.startTick)) <= 1 &&
-            Number(item.seg.startTick) > systemStart && signatureChanged ? 22 : 0;
+        return 0;
     }
     function onsetNeedsAccidental(tick, onsetNotes) {
         // Reconstruct the accidental state at this point in the measure.
@@ -17854,7 +17753,7 @@ function showStaffScoreStage3() {
     ctx.font = "bold 18px Arial";
     ctx.fillText("Staff Score — Stage 3", 18, 27);
     ctx.font = "12px Arial";
-    ctx.fillText("Key names: Stage 2  |  Key signature changes at the beginning of the next staff-score line", 18, 49);
+    ctx.fillText("Key names: Stage 2  |  One fixed key signature throughout the score", 18, 49);
 
     const sharpNames = ["F", "C", "G", "D", "A", "E", "B"];
     const flatNames = ["B", "E", "A", "D", "G", "C", "F"];
