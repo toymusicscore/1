@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp348
+demp349
 </title>
 <style>
 
@@ -17708,7 +17708,9 @@ function showStaffScoreStage3() {
     function onsetMinimumGap(tick, onsetNotes) {
         // A preceding notehead needs room for the next onset's accidental,
         // plus a visible gap on both sides of that symbol.
-        return onsetNeedsAccidental(tick, onsetNotes) ? 48 : 20;
+        // Natural signs can be wider than sharp/flat glyphs, so reserve a
+        // generous onset-to-onset distance to protect the preceding notehead.
+        return onsetNeedsAccidental(tick, onsetNotes) ? 72 : 20;
     }
     // Leave enough room after each barline for the accidental and a clear
     // gap before the notehead at the first onset of the measure.
