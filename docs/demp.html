@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp349
+demp350
 </title>
 <style>
 
@@ -17698,19 +17698,41 @@ function showStaffScoreStage3() {
             Number(item.seg.startTick) > systemStart && signatureChanged ? 22 : 0;
     }
     function onsetNeedsAccidental(tick, onsetNotes) {
+        // Reconstruct the accidental state at this point in the measure.
+        // This is important for naturals that cancel an accidental introduced
+        // by an earlier note in the same bar: they may not differ from the key
+        // signature, but they still need horizontal space before the notehead.
+        const measure = Math.floor(tick / measureTicks);
+        const current = new Map();
+        let lastSignatureId = null;
+        const earlier = notes
+            .filter(note => Math.floor((Number(note.start) || 0) / measureTicks) === measure && (Number(note.start) || 0) < tick)
+            .sort((a, b) => (Number(a.start) || 0) - (Number(b.start) || 0));
+        for (const note of earlier) {
+            const noteTick = Number(note.start) || 0;
+            const item = chosen.find(s => noteTick >= s.seg.startTick && noteTick < s.seg.endTick) || chosen[0];
+            const signatureId = item?.signature?.id ?? "none";
+            if (lastSignatureId !== null && signatureId !== lastSignatureId) current.clear();
+            lastSignatureId = signatureId;
+            const spelling = stage3SpellingForMidi(Number(note.midi), item?.seg);
+            const keyAlt = stage3KeySignatureAlterations(item?.signature)[spelling.letter];
+            const key = spelling.letter + ":" + spelling.octave;
+            const active = current.has(key) ? current.get(key) : keyAlt;
+            if (spelling.alteration !== active) current.set(key, spelling.alteration);
+        }
         const item = chosen.find(s => tick >= s.seg.startTick && tick < s.seg.endTick) || chosen[0];
-        const alterations = stage3KeySignatureAlterations(item?.signature);
+        const keyAlterations = stage3KeySignatureAlterations(item?.signature);
         return onsetNotes.some(note => {
             const spelling = stage3SpellingForMidi(Number(note.midi), item?.seg);
-            return spelling.alteration !== alterations[spelling.letter];
+            const key = spelling.letter + ":" + spelling.octave;
+            const active = current.has(key) ? current.get(key) : keyAlterations[spelling.letter];
+            return spelling.alteration !== active;
         });
     }
     function onsetMinimumGap(tick, onsetNotes) {
-        // A preceding notehead needs room for the next onset's accidental,
-        // plus a visible gap on both sides of that symbol.
-        // Natural signs can be wider than sharp/flat glyphs, so reserve a
-        // generous onset-to-onset distance to protect the preceding notehead.
-        return onsetNeedsAccidental(tick, onsetNotes) ? 72 : 20;
+        // Reserve enough room for the widest accidental (especially natural),
+        // the previous notehead, and visible clearance on both sides.
+        return onsetNeedsAccidental(tick, onsetNotes) ? 96 : 20;
     }
     // Leave enough room after each barline for the accidental and a clear
     // gap before the notehead at the first onset of the measure.
@@ -18130,7 +18152,7 @@ function showStaffScoreStage3() {
                 // Measure the actual glyph width and position it with a clear
                 // gap before the notehead; this avoids collisions across fonts.
                 const accidentalWidth = ctx.measureText(symbol).width;
-                const accidentalRight = x - 6.5 - 6;
+                const accidentalRight = x - 6.5 - 10;
                 ctx.fillText(symbol, accidentalRight - accidentalWidth, y + 6);
             }
             ctx.save();
