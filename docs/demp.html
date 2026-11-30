@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp359
+demp360
 </title>
 <style>
 
@@ -408,6 +408,14 @@ demp359
 <br>
 <label style="font-size:70%">Key-signature change weight (W)</label>
 <input type="number" id="stage3KeyChangeWeight" value="3" min="0" step="any" style="width:55px">
+<br>
+<label style="font-size:70%">Measures per staff-score line</label>
+<select id="stage3MeasuresPerSystem" onchange="showStaffScoreStage3()" style="width:55px">
+    <option value="1">1</option>
+    <option value="2" selected>2</option>
+    <option value="3">3</option>
+    <option value="4">4</option>
+</select>
 <br><br>
 
 <input type="button"
@@ -17673,7 +17681,8 @@ function showStaffScoreStage3() {
     const quarterTicks = Math.max(1, Number(ticksPerQuarterNote) || measureTicks / 4);
     const beatTicks = Math.max(1, quarterTicks * 4 / Math.max(1, Number(timeSignatureDenominator) || 4));
     const measureCount = Math.max(1, Math.ceil(songEnd / measureTicks));
-    const measuresPerSystem = 2;
+    const measuresPerSystemInput = Number($("stage3MeasuresPerSystem")?.value ?? 2);
+    const measuresPerSystem = Math.max(1, Math.min(4, Math.round(measuresPerSystemInput) || 2));
     let measureWidth = 220;
     const left = 26;
 
