@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp338
+demp339
 </title>
 <style>
 
@@ -17727,10 +17727,12 @@ function showStaffScoreStage3() {
             previousX = x;
         }
     }
-    // Keep the clef and key-signature area compact while leaving room for up to
-    // seven key-signature symbols before the first measure.
+    // Reserve room for a full seven-symbol key signature, followed by the
+    // time signature, before the first measure begins.
     const signatureX = left + 34;
-    const noteStartX = left + 130;
+    const maxKeySignatureSymbols = 7;
+    const timeSignatureReserve = 34;
+    const noteStartX = signatureX + maxKeySignatureSymbols * 13 + timeSignatureReserve + 12;
     const staffTop = 126;
     const staffGap = 126;
     const lineGap = 10;
@@ -17876,7 +17878,27 @@ function showStaffScoreStage3() {
 
         const activeAtStart = chosen.find(item => systemStartTick >= item.seg.startTick && systemStartTick < item.seg.endTick) || chosen[0];
         let systemSignature = activeAtStart?.signature ?? null;
-        drawKeySignature(systemSignature, signatureX, trebleY, bassY, null);
+        const signatureEndX = drawKeySignature(systemSignature, signatureX, trebleY, bassY, null);
+
+        // Draw the meter after the key signature. Common time (4/4) uses C;
+        // all other meters use a stacked numerator and denominator.
+        function drawTimeSignature(x, topY) {
+            const numerator = Math.max(1, Number(beatsPerMeasure) || 4);
+            const denominator = Math.max(1, Number(timeSignatureDenominator) || 4);
+            ctx.save();
+            ctx.fillStyle = "#111";
+            ctx.textAlign = "center";
+            if (numerator === 4 && denominator === 4) {
+                ctx.font = "30px serif";
+                ctx.fillText("C", x + 9, topY + 31);
+            } else {
+                ctx.font = "16px Arial";
+                ctx.fillText(String(numerator), x + 9, topY + 20);
+                ctx.fillText(String(denominator), x + 9, topY + 39);
+            }
+            ctx.restore();
+        }
+        drawTimeSignature(signatureEndX + 9, trebleY + 1);
 
         // Measure bars and labels. The first bar begins after the clefs/key signature.
         for (let m = firstMeasure; m <= lastMeasure; m++) {
@@ -18086,11 +18108,10 @@ function showStaffScoreStage3() {
             }
         }
 
-        // Build beam groups independently for each voice. Mixing right- and
-        // left-hand events in one time-sorted list can otherwise split a valid
-        // beam whenever the other hand plays between its notes.
+        // Build beam groups independently for each voice, retaining un-beamed
+        // notes in the sequence so quarter notes correctly break a beam run.
         const beamCandidatesByVoice = new Map();
-        for (const item of rendered.filter(item => item.beamable)) {
+        for (const item of rendered) {
             const voiceKey = String(item.note.track) + ":" + String(item.note.channel);
             if (!beamCandidatesByVoice.has(voiceKey)) beamCandidatesByVoice.set(voiceKey, []);
             beamCandidatesByVoice.get(voiceKey).push(item);
@@ -18111,19 +18132,23 @@ function showStaffScoreStage3() {
             const beatA = Math.floor((Number(na.start) % measureTicks) / beamBeatTicks);
             const beatB = Math.floor((Number(nb.start) % measureTicks) / beamBeatTicks);
             const sameBeat = measureA === measureB && beatA === beatB;
-            // Notes in the same beat are normally joined into one beam.
-            // A genuine rest/gap, barline, beat boundary, staff change, or
-            // stem-direction change still starts a new group. A tiny timing
-            // discrepancy is tolerated to avoid accidental visual splits.
+            // Join all beamable notes belonging to the same beat. A real
+            // silence, an intervening non-beamable note, a barline, a beat
+            // boundary, a staff change, or a stem-direction change breaks it.
             const gap = Number(nb.start) - Number(na.stop);
-            const timingTolerance = Math.max(1, beamBeatTicks * 0.04);
-            const continuous = gap <= timingTolerance;
-            return sameBeat && continuous && a.isTreble === b.isTreble && a.stemUp === b.stemUp;
+            const continuous = gap <= 1;
+            return Boolean(a.beamable && b.beamable) && sameBeat && continuous &&
+                a.isTreble === b.isTreble && a.stemUp === b.stemUp;
         }
         for (const voiceItems of beamCandidatesByVoice.values()) {
             voiceItems.sort((a, b) => Number(a.note.start) - Number(b.note.start) || a.x - b.x);
             let currentGroup = [];
             for (const item of voiceItems) {
+                if (!item.beamable) {
+                    if (currentGroup.length) beamGroups.push(currentGroup);
+                    currentGroup = [];
+                    continue;
+                }
                 if (currentGroup.length && !sameBeamRun(currentGroup[currentGroup.length - 1], item)) {
                     beamGroups.push(currentGroup);
                     currentGroup = [];
