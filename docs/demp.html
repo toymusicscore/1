@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp357
+demp358
 </title>
 <style>
 
@@ -18268,42 +18268,56 @@ function showStaffScoreStage3() {
         }
         function drawRest(startTick, stopTick, voiceKey) {
             let cursor = startTick;
+            // Split every silent interval into ordinary, undotted rest values.
+            // This prevents a long or irregular gap from being represented by
+            // just one approximate rest symbol.
+            const restUnits = [
+                { q: 4, name: "whole" },
+                { q: 2, name: "half" },
+                { q: 1, name: "quarter" },
+                { q: 0.5, name: "eighth" },
+                { q: 0.25, name: "sixteenth" },
+                { q: 0.125, name: "thirty-second" }
+            ];
             while (cursor < stopTick - 1) {
                 const measure = Math.floor(cursor / measureTicks);
-                if (measure < firstMeasure || measure >= lastMeasure) {
-                    cursor = Math.min(stopTick, (measure + 1) * measureTicks);
-                    continue;
-                }
+                if (measure < firstMeasure || measure >= lastMeasure) break;
                 const barEnd = Math.min(stopTick, (measure + 1) * measureTicks);
-                const duration = barEnd - cursor;
-                const fakeNote = { start: cursor, stop: barEnd };
-                const info = restDurationInfo(fakeNote);
+                const remaining = barEnd - cursor;
+                const unit = restUnits.find(u => u.q * quarterTicks <= remaining + 1);
+                if (!unit) break;
+                const duration = Math.min(remaining, unit.q * quarterTicks);
+                const info = { ...unit, duration, dotted: false };
                 const measureX = noteStartX + (measure - firstMeasure) * measureWidth;
                 const x = measureX + 14 + ((cursor % measureTicks) / measureTicks) * (measureWidth - 14);
                 const isRight = voiceKey === rightVoiceKey;
                 const restY = isRight ? trebleY + 2 * lineGap : bassY + 2 * lineGap;
                 drawRestGlyph(x, restY + 2, info);
-                cursor = barEnd;
+                cursor += duration;
             }
         }
+
         const rightVoiceKey = String(practiceSettings?.handsTrackChannel?.right?.track) + ":" + String(practiceSettings?.handsTrackChannel?.right?.channel);
         for (const [voiceKey, voiceNotes] of voices.entries()) {
             voiceNotes.sort((a, b) => Number(a.start) - Number(b.start));
-            // Draw the initial silence of each measure as well as gaps between notes.
-            // A note tied/sustained across the barline suppresses a leading rest.
+            // Build the occupied-time union in each bar. This also handles
+            // simultaneous notes/chords and notes sustained across barlines.
             for (let m = firstMeasure; m < lastMeasure; m++) {
                 const barStart = m * measureTicks;
-                const firstInBar = voiceNotes.find(n => Number(n.start) >= barStart && Number(n.start) < (m + 1) * measureTicks);
-                if (firstInBar) {
-                    const carried = voiceNotes.some(n => Number(n.start) < barStart && Number(n.stop) > barStart);
-                    const firstStart = Number(firstInBar.start);
-                    if (!carried && firstStart > barStart + 1) drawRest(barStart, firstStart, voiceKey);
+                const barEnd = (m + 1) * measureTicks;
+                const inBar = voiceNotes
+                    .filter(n => Number(n.start) < barEnd && Number(n.stop) > barStart)
+                    .sort((a, b) => Number(a.start) - Number(b.start));
+                let cursor = barStart;
+                for (const n of inBar) {
+                    const noteStart = Math.max(barStart, Number(n.start));
+                    const noteStop = Math.min(barEnd, Number(n.stop));
+                    if (noteStart > cursor + 1) drawRest(cursor, noteStart, voiceKey);
+                    cursor = Math.max(cursor, noteStop);
                 }
-            }
-            for (let i = 1; i < voiceNotes.length; i++) {
-                const gapStart = Number(voiceNotes[i - 1].stop);
-                const gapEnd = Number(voiceNotes[i].start);
-                if (gapEnd > gapStart + 1) drawRest(gapStart, gapEnd, voiceKey);
+                // Include silence at the end of the bar, and a full-bar rest
+                // when this voice has no notes in the measure.
+                if (barEnd > cursor + 1) drawRest(cursor, barEnd, voiceKey);
             }
         }
 
