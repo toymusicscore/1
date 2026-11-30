@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp356
+demp357
 </title>
 <style>
 
@@ -18321,8 +18321,8 @@ function showStaffScoreStage3() {
             const na = a.note, nb = b.note;
             const measureA = Math.floor(Number(na.start) / measureTicks);
             const measureB = Math.floor(Number(nb.start) / measureTicks);
-            const beatA = Math.floor((Number(na.start) % measureTicks) / beatTicks);
-            const beatB = Math.floor((Number(nb.start) % measureTicks) / beatTicks);
+            const beatA = Math.floor((Number(na.start) % measureTicks) / stemBeatTicks);
+            const beatB = Math.floor((Number(nb.start) % measureTicks) / stemBeatTicks);
             const sameBeat = measureA === measureB && beatA === beatB;
             // Join all beamable notes belonging to the same beat. A real
             // silence, an intervening non-beamable note, a barline, a beat
@@ -18373,9 +18373,25 @@ function showStaffScoreStage3() {
                 continue;
             }
             const first = group[0], last = group[group.length - 1];
-            const y1 = first.stemEndY, y2 = last.stemEndY;
+            let y1 = first.stemEndY, y2 = last.stemEndY;
             const direction = first.stemUp ? 1 : -1;
             const dx = Math.max(1, last.stemX - first.stemX);
+            // Keep a normal minimum stem length for every note in the beam.
+            // If an intermediate note would leave only a tiny stem, shift the
+            // complete straight beam outward just enough to satisfy it.
+            const minimumBeamStemLength = Math.max(34, 3.5 * lineGap);
+            const rawBeamYAt = x => y1 + (y2 - y1) * ((x - first.stemX) / dx);
+            let outwardShift = 0;
+            for (const item of group) {
+                const beamY = rawBeamYAt(item.stemX);
+                const availableLength = first.stemUp ? item.y - beamY : beamY - item.y;
+                outwardShift = Math.max(outwardShift, minimumBeamStemLength - availableLength);
+            }
+            if (outwardShift > 0) {
+                const signedShift = first.stemUp ? -outwardShift : outwardShift;
+                y1 += signedShift;
+                y2 += signedShift;
+            }
             const beamYAt = x => y1 + (y2 - y1) * ((x - first.stemX) / dx);
             ctx.strokeStyle = "#111";
 
