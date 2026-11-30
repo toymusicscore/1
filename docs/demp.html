@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp335
+demp346
 </title>
 <style>
 
@@ -17913,9 +17913,36 @@ function showStaffScoreStage3() {
         // Treble clef: upper curl rises above the top line; lower end reaches
         // approximately the middle-C ledger-line position below the staff.
         drawClefWithinBounds("𝄞", left + 2, trebleY - lineGap, trebleY + 6 * lineGap, 120);
-        // Bass clef: top sits close to the top staff line and lower end reaches
-        // approximately the second line up from the bottom.
-        drawClefWithinBounds("𝄢", left + 2, bassY, bassY + 3 * lineGap, 100);
+        // Bass clef: fit the largest available glyph strictly between the
+        // top and bottom staff lines, centering its visible ink in that span.
+        // Search the full range instead of stopping at the first oversized
+        // font, because fallback music fonts can have irregular metrics.
+        function drawBassClefInsideStaff(x, topY, bottomY) {
+            ctx.save();
+            ctx.fillStyle = "#111";
+            ctx.textAlign = "left";
+            const availableHeight = Math.max(1, bottomY - topY - 2);
+            let bestSize = 1;
+            let bestAscent = 0;
+            let bestDescent = 0;
+            for (let size = 1; size <= 300; size++) {
+                ctx.font = `${size}px serif`;
+                const metrics = ctx.measureText("𝄢");
+                const ascent = metrics.actualBoundingBoxAscent || size * 0.75;
+                const descent = metrics.actualBoundingBoxDescent || size * 0.15;
+                if (ascent + descent <= availableHeight) {
+                    bestSize = size;
+                    bestAscent = ascent;
+                    bestDescent = descent;
+                }
+            }
+            ctx.font = `${bestSize}px serif`;
+            const visibleHeight = bestAscent + bestDescent;
+            const baselineY = topY + 1 + (availableHeight - visibleHeight) / 2 + bestAscent;
+            ctx.fillText("𝄢", x, baselineY);
+            ctx.restore();
+        }
+        drawBassClefInsideStaff(left + 2, bassY, bassY + 4 * lineGap);
 
         const activeAtStart = chosen.find(item => systemStartTick >= item.seg.startTick && systemStartTick < item.seg.endTick) || chosen[0];
         let systemSignature = activeAtStart?.signature ?? null;
