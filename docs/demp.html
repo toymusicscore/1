@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp347
+demp348
 </title>
 <style>
 
@@ -17706,13 +17706,14 @@ function showStaffScoreStage3() {
         });
     }
     function onsetMinimumGap(tick, onsetNotes) {
-        return onsetNeedsAccidental(tick, onsetNotes) ? 30 : 20;
+        // A preceding notehead needs room for the next onset's accidental,
+        // plus a visible gap on both sides of that symbol.
+        return onsetNeedsAccidental(tick, onsetNotes) ? 48 : 20;
     }
-    // Leave a wider inset after each barline when the first onset needs an
-    // accidental. This keeps the accidental clearly between the barline and
-    // notehead instead of letting it touch or cross the barline.
+    // Leave enough room after each barline for the accidental and a clear
+    // gap before the notehead at the first onset of the measure.
     function firstOnsetInset(tick, onsetNotes) {
-        return 14 + (onsetNeedsAccidental(tick, onsetNotes) ? 34 : 0);
+        return 14 + (onsetNeedsAccidental(tick, onsetNotes) ? 48 : 0);
     }
     // Expand the measure width only as much as required to prevent collisions.
     for (let pass = 0; pass < 8; pass++) {
@@ -18122,8 +18123,13 @@ function showStaffScoreStage3() {
             if (accidental) {
                 ctx.font = "18px serif";
                 ctx.fillStyle = "#111";
+                ctx.textAlign = "left";
                 const symbol = spelling.alteration < 0 ? "♭" : spelling.alteration > 0 ? "♯" : "♮";
-                ctx.fillText(symbol, x - 19, y + 6);
+                // Measure the actual glyph width and position it with a clear
+                // gap before the notehead; this avoids collisions across fonts.
+                const accidentalWidth = ctx.measureText(symbol).width;
+                const accidentalRight = x - 6.5 - 6;
+                ctx.fillText(symbol, accidentalRight - accidentalWidth, y + 6);
             }
             ctx.save();
             ctx.translate(x, y);
