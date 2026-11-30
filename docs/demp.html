@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp342
+demp343
 </title>
 <style>
 
@@ -17903,12 +17903,31 @@ function showStaffScoreStage3() {
                 ctx.font = "30px serif";
                 ctx.fillText("C", x + 9, topY + 31);
             } else {
-                // Fit each numeral within its own staff interval:
-                // numerator between the top and middle lines, denominator
-                // between the middle and bottom lines (20px per interval).
-                ctx.font = "16px Arial";
-                ctx.fillText(String(numerator), x + 9, topY + 15);
-                ctx.fillText(String(denominator), x + 9, topY + 35);
+                // Use the largest font that fits inside each 20px staff interval.
+                // Center the numerator between the top and middle lines, and
+                // the denominator between the middle and bottom lines.
+                const intervalHeight = lineGap * 2;
+                const meterFont = "Arial";
+                const labels = [
+                    { text: String(numerator), centerY: topY + lineGap },
+                    { text: String(denominator), centerY: topY + lineGap * 3 }
+                ];
+                for (const label of labels) {
+                    let fontSize = 32;
+                    let metrics;
+                    while (fontSize > 8) {
+                        ctx.font = `${fontSize}px ${meterFont}`;
+                        metrics = ctx.measureText(label.text);
+                        const glyphHeight = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent;
+                        if (glyphHeight <= intervalHeight - 2) break;
+                        fontSize -= 0.5;
+                    }
+                    ctx.font = `${fontSize}px ${meterFont}`;
+                    metrics = ctx.measureText(label.text);
+                    const baseline = label.centerY +
+                        (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
+                    ctx.fillText(label.text, x + 9, baseline);
+                }
             }
             ctx.restore();
         }
