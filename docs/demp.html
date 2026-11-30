@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp346
+demp347
 </title>
 <style>
 
@@ -17697,21 +17697,29 @@ function showStaffScoreStage3() {
         return item && Math.abs(tick - Number(item.seg.startTick)) <= 1 &&
             Number(item.seg.startTick) > systemStart && signatureChanged ? 22 : 0;
     }
-    function onsetMinimumGap(tick, onsetNotes) {
+    function onsetNeedsAccidental(tick, onsetNotes) {
         const item = chosen.find(s => tick >= s.seg.startTick && tick < s.seg.endTick) || chosen[0];
         const alterations = stage3KeySignatureAlterations(item?.signature);
-        const needsAccidental = onsetNotes.some(note => {
+        return onsetNotes.some(note => {
             const spelling = stage3SpellingForMidi(Number(note.midi), item?.seg);
             return spelling.alteration !== alterations[spelling.letter];
         });
-        return needsAccidental ? 30 : 20;
+    }
+    function onsetMinimumGap(tick, onsetNotes) {
+        return onsetNeedsAccidental(tick, onsetNotes) ? 30 : 20;
+    }
+    // Leave a wider inset after each barline when the first onset needs an
+    // accidental. This keeps the accidental clearly between the barline and
+    // notehead instead of letting it touch or cross the barline.
+    function firstOnsetInset(tick, onsetNotes) {
+        return 14 + (onsetNeedsAccidental(tick, onsetNotes) ? 34 : 0);
     }
     // Expand the measure width only as much as required to prevent collisions.
     for (let pass = 0; pass < 8; pass++) {
         let requiredWidth = measureWidth;
         for (const [measure, onsetMap] of measureOnsets) {
             const ticks = [...onsetMap.keys()].sort((a, b) => a - b);
-            let previousX = 14;
+            let previousX = ticks.length ? firstOnsetInset(ticks[0], onsetMap.get(ticks[0])) : 14;
             for (let i = 0; i < ticks.length; i++) {
                 const idealX = 14 + ((ticks[i] % measureTicks) / measureTicks) * (measureWidth - 28) +
                     onsetExtraOffset(ticks[i], measure);
@@ -17727,7 +17735,7 @@ function showStaffScoreStage3() {
     const noteXByTick = new Map();
     for (const [measure, onsetMap] of measureOnsets) {
         const ticks = [...onsetMap.keys()].sort((a, b) => a - b);
-        let previousX = 14;
+        let previousX = ticks.length ? firstOnsetInset(ticks[0], onsetMap.get(ticks[0])) : 14;
         for (let i = 0; i < ticks.length; i++) {
             const tick = ticks[i];
             const idealX = 14 + ((tick % measureTicks) / measureTicks) * (measureWidth - 28) +
