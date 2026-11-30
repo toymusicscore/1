@@ -17663,8 +17663,70 @@ function showStaffScoreStage3() {
     const beatTicks = Math.max(1, quarterTicks * 4 / Math.max(1, Number(timeSignatureDenominator) || 4));
     const measureCount = Math.max(1, Math.ceil(songEnd / measureTicks));
     const measuresPerSystem = 4;
-    const measureWidth = 220;
+    let measureWidth = 220;
     const left = 26;
+
+    // Build a monotonic horizontal layout for note onsets. Simultaneous notes
+    // share an x-position; successive onsets receive extra room when needed
+    // for noteheads and accidentals.
+    const measureOnsets = new Map();
+    for (const note of notes) {
+        const tick = Math.max(0, Number(note.start) || 0);
+        const measure = Math.floor(tick / measureTicks);
+        if (!measureOnsets.has(measure)) measureOnsets.set(measure, new Map());
+        const onsetMap = measureOnsets.get(measure);
+        if (!onsetMap.has(tick)) onsetMap.set(tick, []);
+        onsetMap.get(tick).push(note);
+    }
+    function onsetExtraOffset(tick, measure) {
+        const item = chosen.find(s => tick >= s.seg.startTick && tick < s.seg.endTick) || chosen[0];
+        const systemStart = Math.floor(measure / measuresPerSystem) * measuresPerSystem * measureTicks;
+        const previous = chosen.find(s => s.seg.endTick === item?.seg.startTick);
+        const signatureChanged = (item?.signature?.id ?? "none") !== (previous?.signature?.id ?? "none");
+        return item && Math.abs(tick - Number(item.seg.startTick)) <= 1 &&
+            Number(item.seg.startTick) > systemStart && signatureChanged ? 22 : 0;
+    }
+    function onsetMinimumGap(tick, onsetNotes) {
+        const item = chosen.find(s => tick >= s.seg.startTick && tick < s.seg.endTick) || chosen[0];
+        const alterations = stage3KeySignatureAlterations(item?.signature);
+        const needsAccidental = onsetNotes.some(note => {
+            const spelling = stage3SpellingForMidi(Number(note.midi), item?.seg);
+            return spelling.alteration !== alterations[spelling.letter];
+        });
+        return needsAccidental ? 30 : 20;
+    }
+    // Expand the measure width only as much as required to prevent collisions.
+    for (let pass = 0; pass < 8; pass++) {
+        let requiredWidth = measureWidth;
+        for (const [measure, onsetMap] of measureOnsets) {
+            const ticks = [...onsetMap.keys()].sort((a, b) => a - b);
+            let previousX = 14;
+            for (let i = 0; i < ticks.length; i++) {
+                const idealX = 14 + ((ticks[i] % measureTicks) / measureTicks) * (measureWidth - 28) +
+                    onsetExtraOffset(ticks[i], measure);
+                const minGap = i === 0 ? 0 : onsetMinimumGap(ticks[i], onsetMap.get(ticks[i]));
+                const x = Math.max(idealX, previousX + minGap);
+                previousX = x;
+            }
+            requiredWidth = Math.max(requiredWidth, previousX + 18);
+        }
+        if (requiredWidth <= measureWidth + 0.5) break;
+        measureWidth = requiredWidth;
+    }
+    const noteXByTick = new Map();
+    for (const [measure, onsetMap] of measureOnsets) {
+        const ticks = [...onsetMap.keys()].sort((a, b) => a - b);
+        let previousX = 14;
+        for (let i = 0; i < ticks.length; i++) {
+            const tick = ticks[i];
+            const idealX = 14 + ((tick % measureTicks) / measureTicks) * (measureWidth - 28) +
+                onsetExtraOffset(tick, measure);
+            const minGap = i === 0 ? 0 : onsetMinimumGap(tick, onsetMap.get(tick));
+            const x = Math.max(idealX, previousX + minGap);
+            noteXByTick.set(tick, x);
+            previousX = x;
+        }
+    }
     const signatureX = left + 58;
     const noteStartX = left + 170;
     const staffTop = 126;
@@ -17865,18 +17927,11 @@ function showStaffScoreStage3() {
             const step = spelling.staffStep - referenceStep;
             const yy = baseY - step * (lineGap / 2);
             const measureX = noteStartX + (measure - firstMeasure) * measureWidth;
-            // Leave a small inset after each barline; a note at the measure
-            // start must not sit directly on top of the barline.
-            const measureInset = 14;
-            const beatPosition = (tick % measureTicks) / measureTicks;
-            let x = measureX + measureInset + beatPosition * (measureWidth - measureInset);
-            // When a key-signature change occurs inside a measure, reserve a
-            // small horizontal pocket after the new signature before the first note.
-            if (item && Math.abs(tick - Number(item.seg.startTick)) <= 1 &&
-                Number(item.seg.startTick) > systemStartTick &&
-                (item.signature?.id ?? "none") !== (chosen.find(s => s.seg.endTick === item.seg.startTick)?.signature?.id ?? "none")) {
-                x += 22;
-            }
+            // Use the precomputed monotonic onset layout so notes never reverse
+            // horizontal order and accidentals have room before their noteheads.
+            let x = measureX + (noteXByTick.get(tick) ?? (
+                14 + ((tick % measureTicks) / measureTicks) * (measureWidth - 28)
+            ));
             const sig = item?.signature;
             const keyAlt = stage3KeySignatureAlterations(sig)[spelling.letter];
             const accidentalKey = Math.floor(tick / measureTicks) + ":" + spelling.letter + ":" + spelling.octave;
@@ -18028,13 +18083,26 @@ function showStaffScoreStage3() {
         }
 
         // Beam only consecutive notes in the same voice, beat, staff and stem direction.
-        const beamCandidates = rendered.filter(item => item.beamable).sort((a, b) => a.x - b.x);
+        const beamCandidates = rendered.filter(item => item.beamable).sort((a, b) =>
+            Number(a.note.start) - Number(b.note.start) || a.x - b.x
+        );
+        // Compound meters (6/8, 9/8, 12/8, etc.) are grouped by dotted beats.
+        const numerator = Math.max(1, Number(beatsPerMeasure) || 4);
+        const denominator = Math.max(1, Number(timeSignatureDenominator) || 4);
+        const simpleBeatTicks = Math.max(1, quarterTicks * 4 / denominator);
+        const beamBeatTicks = numerator >= 6 && numerator % 3 === 0 && denominator >= 8
+            ? simpleBeatTicks * 3
+            : simpleBeatTicks;
         const beamGroups = [];
         let currentGroup = [];
         function sameBeamRun(a, b) {
             const na = a.note, nb = b.note;
             const sameVoice = Number(na.track) === Number(nb.track) && Number(na.channel) === Number(nb.channel);
-            const sameBeat = Math.floor(Number(na.start) / beatTicks) === Math.floor(Number(nb.start) / beatTicks);
+            const measureA = Math.floor(Number(na.start) / measureTicks);
+            const measureB = Math.floor(Number(nb.start) / measureTicks);
+            const beatA = Math.floor((Number(na.start) % measureTicks) / beamBeatTicks);
+            const beatB = Math.floor((Number(nb.start) % measureTicks) / beamBeatTicks);
+            const sameBeat = measureA === measureB && beatA === beatB;
             const adjacent = Math.abs(Number(na.stop) - Number(nb.start)) <= 1;
             return sameVoice && sameBeat && adjacent && a.isTreble === b.isTreble && a.stemUp === b.stemUp;
         }
@@ -18064,16 +18132,38 @@ function showStaffScoreStage3() {
             const first = group[0], last = group[group.length - 1];
             const y1 = first.stemEndY, y2 = last.stemEndY;
             const direction = first.stemUp ? 1 : -1;
+            const dx = Math.max(1, last.stemX - first.stemX);
+            const beamYAt = x => y1 + (y2 - y1) * ((x - first.stemX) / dx);
             ctx.strokeStyle = "#111";
+
+            // Extend intermediate stems to the same straight primary beam.
+            for (const item of group) {
+                const targetY = beamYAt(item.stemX);
+                if (Math.abs(targetY - item.stemEndY) > 0.5) {
+                    ctx.beginPath();
+                    ctx.moveTo(item.stemX, item.stemEndY);
+                    ctx.lineTo(item.stemX, targetY);
+                    ctx.lineWidth = 1.2;
+                    ctx.stroke();
+                }
+            }
+
+            // The primary beam is one straight line from the first stem to the last.
             ctx.lineWidth = 4;
-            ctx.beginPath(); ctx.moveTo(first.stemX, y1); ctx.lineTo(last.stemX, y2); ctx.stroke();
-            // Add secondary beams only across adjacent sixteenth-note pairs.
+            ctx.beginPath();
+            ctx.moveTo(first.stemX, y1);
+            ctx.lineTo(last.stemX, y2);
+            ctx.stroke();
+
+            // Secondary beams are parallel to the primary beam, not a sequence
+            // of independently sloping segments.
             for (let i = 0; i < group.length - 1; i++) {
                 if (group[i].info.flags >= 2 && group[i + 1].info.flags >= 2) {
                     ctx.lineWidth = 3;
+                    const offset = direction * 6;
                     ctx.beginPath();
-                    ctx.moveTo(group[i].stemX, group[i].stemEndY + direction * 6);
-                    ctx.lineTo(group[i + 1].stemX, group[i + 1].stemEndY + direction * 6);
+                    ctx.moveTo(group[i].stemX, beamYAt(group[i].stemX) + offset);
+                    ctx.lineTo(group[i + 1].stemX, beamYAt(group[i + 1].stemX) + offset);
                     ctx.stroke();
                 }
             }
