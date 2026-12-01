@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp368
+demp369
 </title>
 <style>
 
@@ -412,6 +412,12 @@ demp368
     <option value="2" selected>2</option>
     <option value="3">3</option>
     <option value="4">4</option>
+</select>
+<br>
+<label style="font-size:70%">Notation mode</label>
+<select id="stage3NotationMode" onchange="showStaffScoreStage3()" style="width:180px">
+    <option value="standard" selected>Standard key signature</option>
+    <option value="solfege">Solfege (no key signature)</option>
 </select>
 <br><br>
 
@@ -17633,7 +17639,14 @@ function showStaffScoreStage3() {
     const measuresPerSystemInput = Number($("stage3MeasuresPerSystem")?.value ?? 2);
     const measuresPerSystem = Math.max(1, Math.min(4, Math.round(measuresPerSystemInput) || 2));
     const signatureSegments = stage3BuildSignatureTimeline(segments);
-    const chosen = stage3ChooseSignatures(signatureSegments);
+    const notationMode = $("stage3NotationMode")?.value ?? "standard";
+    const solfegeMode = notationMode === "solfege";
+    const chosen = stage3ChooseSignatures(signatureSegments).map(item => ({
+        ...item,
+        // In solfege mode, the staff has no key signature. Accidentals are
+        // therefore calculated from a natural-note baseline for every letter.
+        signature: solfegeMode ? null : item.signature
+    }));
     const measureTicks = Math.max(1, Number(ticksPerMeasure) || 1920);
     const quarterTicks = Math.max(1, Number(ticksPerQuarterNote) || measureTicks / 4);
     const beatTicks = Math.max(1, quarterTicks * 4 / Math.max(1, Number(timeSignatureDenominator) || 4));
@@ -17735,7 +17748,7 @@ function showStaffScoreStage3() {
     // Reserve room for a full seven-symbol key signature, followed by the
     // time signature, before the first measure begins.
     const signatureX = left + 54;
-    const maxKeySignatureSymbols = 7;
+    const maxKeySignatureSymbols = solfegeMode ? 0 : 7;
     const timeSignatureReserve = 34;
     const noteStartX = signatureX + maxKeySignatureSymbols * 13 + timeSignatureReserve + 12;
     const staffTop = 126;
@@ -17753,7 +17766,12 @@ function showStaffScoreStage3() {
     ctx.font = "bold 18px Arial";
     ctx.fillText("Staff Score — Stage 3", 18, 27);
     ctx.font = "12px Arial";
-    ctx.fillText("Key names: Stage 2  |  One fixed key signature throughout the score", 18, 49);
+    ctx.fillText(
+        solfegeMode
+            ? "Solfege mode: no key signature  |  Accidentals shown as needed"
+            : "Standard mode: one fixed key signature  |  Key names: Stage 2",
+        18, 49
+    );
 
     const sharpNames = ["F", "C", "G", "D", "A", "E", "B"];
     const flatNames = ["B", "E", "A", "D", "G", "C", "F"];
@@ -17958,7 +17976,9 @@ function showStaffScoreStage3() {
 
         const activeAtStart = chosen.find(item => systemStartTick >= item.seg.startTick && systemStartTick < item.seg.endTick) || chosen[0];
         let systemSignature = activeAtStart?.signature ?? null;
-        const signatureEndX = drawKeySignature(systemSignature, signatureX, trebleY, bassY, null);
+        const signatureEndX = solfegeMode
+            ? signatureX
+            : drawKeySignature(systemSignature, signatureX, trebleY, bassY, null);
 
         // Draw the meter after the key signature. Common time (4/4) uses C;
         // all other meters use a stacked numerator and denominator.
