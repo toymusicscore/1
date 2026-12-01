@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp367
+demp368
 </title>
 <style>
 
@@ -18150,9 +18150,28 @@ function showStaffScoreStage3() {
         }
 
         // Draw noteheads, ledger lines, accidentals, stems, and flags.
+        // Reuse the same label selection as the piano roll (nl1 / noteTextType).
+        // This setting is global: treble and bass always show the same label type.
+        const noteDisplayType = Number(practiceSettings.noteTextType ?? 0);
+        const showNoteLabel = noteDisplayType !== 0;
+        const currentSongId = val("song1");
+        function stage3GetNoteDisplayText(item) {
+            if (!showNoteLabel) return "";
+            const note = item.note;
+            const noteId = note.n_id ?? note.n_idf ?? note.id;
+            return String(getLabel(
+                Number(note.midi),
+                noteId,
+                currentSongId,
+                Number(note.start)
+            ) ?? "");
+        }
+
         for (const item of rendered) {
             const { x, y, step, baseY, spelling, accidental, info } = item;
             drawLedgerLines(x, y, baseY, step, item.isTreble);
+            // Accidentals must remain visible in every note-label mode.
+            // The circular label replaces only the notehead, not the accidental.
             if (accidental) {
                 ctx.font = "18px serif";
                 ctx.fillStyle = "#111";
@@ -18164,20 +18183,39 @@ function showStaffScoreStage3() {
                 const accidentalRight = x - 6.5 - 10;
                 ctx.fillText(symbol, accidentalRight - accidentalWidth, y + 6);
             }
-            ctx.save();
-            ctx.translate(x, y);
-            ctx.rotate(-0.28);
-            ctx.beginPath();
-            ctx.ellipse(0, 0, 6.5, 4.7, 0, 0, Math.PI * 2);
-            ctx.fillStyle = "#111";
-            if (info.head === "open") {
-                ctx.lineWidth = 1.5;
-                ctx.strokeStyle = "#111";
-                ctx.stroke();
-            } else {
+            const displayText = stage3GetNoteDisplayText(item);
+            if (showNoteLabel) {
+                // Compact circular notehead, only slightly larger than the normal oval.
+                // The same size and selected mode apply to both hands.
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(x, y, 8, 0, Math.PI * 2);
+                ctx.fillStyle = "#111";
                 ctx.fill();
+                if (displayText) {
+                    ctx.fillStyle = "#fff";
+                    ctx.font = displayText.length > 1 ? "bold 8px Arial" : "bold 10px Arial";
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "middle";
+                    ctx.fillText(displayText, x, y + 0.5, 14);
+                }
+                ctx.restore();
+            } else {
+                ctx.save();
+                ctx.translate(x, y);
+                ctx.rotate(-0.28);
+                ctx.beginPath();
+                ctx.ellipse(0, 0, 6.5, 4.7, 0, 0, Math.PI * 2);
+                ctx.fillStyle = "#111";
+                if (info.head === "open") {
+                    ctx.lineWidth = 1.5;
+                    ctx.strokeStyle = "#111";
+                    ctx.stroke();
+                } else {
+                    ctx.fill();
+                }
+                ctx.restore();
             }
-            ctx.restore();
             if (info.name !== "whole") {
                 const voiceKey = String(item.note.track) + ":" + String(item.note.channel);
                 const measure = Math.floor(Number(item.note.start) / measureTicks);
