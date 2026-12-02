@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp374
+demp375
 </title>
 <style>
 
@@ -18402,7 +18402,16 @@ function showStaffScoreStage3() {
             // and close intervals have been horizontally staggered.
             unit.x = anchor.x;
             unit.y = anchor.y;
-            unit.stemX = anchor.x + (unit.stemUp ? 5.5 : -5.5);
+            // When seconds/close intervals have been staggered, place the
+            // shared stem through the horizontal overlap of the displaced
+            // noteheads. An anchor-only stem can miss the other notehead.
+            const chordXs = unit.notes.map(n => n.x);
+            const minChordX = Math.min(...chordXs);
+            const maxChordX = Math.max(...chordXs);
+            const hasStaggeredHeads = maxChordX - minChordX > 1;
+            unit.stemX = hasStaggeredHeads
+                ? (minChordX + maxChordX) / 2
+                : anchor.x + (unit.stemUp ? 5.5 : -5.5);
             unit.stemEndY = unit.y + (unit.stemUp ? -1 : 1) * Math.max(38, 4 * lineGap);
             unit.stemUp = unit.stemUp;
             unit.beamable = unit.info.flags > 0 && unit.notes.every(n => n.info.flags > 0);
