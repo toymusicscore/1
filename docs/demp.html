@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp382
+demp383
 </title>
 <style>
 
@@ -17986,7 +17986,11 @@ function showStaffScoreStage3() {
             }
             ctx.font = `${bestSize}px serif`;
             const visibleHeight = bestAscent + bestDescent;
-            const baselineY = topY + 1 + (availableHeight - visibleHeight) / 2 + bestAscent;
+            // In the bass clef, the two dots must straddle the second line
+            // from the top (F). The font glyph is vertically centered by its
+            // overall bounds, so raise it by one staff-line spacing to align
+            // the dot pair with that F line.
+            const baselineY = topY + 1 + (availableHeight - visibleHeight) / 2 + bestAscent - lineGap;
             ctx.fillText("𝄢", x, baselineY);
             ctx.restore();
         }
@@ -18305,13 +18309,32 @@ function showStaffScoreStage3() {
         // Draw rests with Canvas paths rather than Unicode music glyphs.
         // This avoids missing-glyph boxes on systems without a music notation font.
         function drawRestGlyph(x, y, info) {
-            // Use the dedicated Unicode musical-rest symbols rather than
-            // approximate hand-drawn shapes. No augmentation dots are shown.
+            // Draw the eighth rest as a vector so it cannot be substituted by
+            // a visually similar quarter-rest glyph in a missing music font.
+            if (info.name === "eighth") {
+                ctx.save();
+                ctx.strokeStyle = "#111";
+                ctx.fillStyle = "#111";
+                ctx.lineWidth = 3;
+                ctx.lineCap = "round";
+                ctx.lineJoin = "round";
+                ctx.beginPath();
+                ctx.moveTo(x - 1, y + 10);
+                ctx.bezierCurveTo(x + 1, y + 3, x + 3, y - 4, x + 5, y - 11);
+                ctx.bezierCurveTo(x + 6, y - 15, x + 12, y - 15, x + 12, y - 10);
+                ctx.bezierCurveTo(x + 12, y - 6, x + 7, y - 4, x + 5, y - 1);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.ellipse(x - 1, y + 10, 2.4, 1.8, -0.45, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+                return;
+            }
+            // Use dedicated Unicode symbols for the remaining rest values.
             const restCodePoints = {
                 whole: 0x1D13A,
                 half: 0x1D13B,
                 quarter: 0x1D13C,
-                eighth: 0x1D13D,
                 sixteenth: 0x1D13E,
                 "thirty-second": 0x1D13F
             };
