@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp381
+demp382
 </title>
 <style>
 
@@ -18605,8 +18605,8 @@ let stage4CursorX = 165;
 let stage4Running = false;
 const STAGE4_SYSTEM_HEIGHT = 270;
 const STAGE4_CROP_TOP = 70;
-const STAGE4_CROP_HEIGHT = 235;
-const STAGE4_VIEW_WIDTH = 900;
+const STAGE4_CROP_HEIGHT = STAGE4_SYSTEM_HEIGHT;
+let STAGE4_VIEW_WIDTH = 900;
 let STAGE4_HEADER_WIDTH = 165; // updated to the first barline after the key signature
 let STAGE4_RIGHT_EDGE = 875;  // updated to the final barline of the displayed system
 let STAGE4_CONTENT_WIDTH = 710;
@@ -18693,11 +18693,15 @@ function showStaffScoreStage4() {
     const measureWidth = Math.max(80, Number(layout.measureWidth) || 220);
     const measuresInSystem = Math.max(1, Number(layout.measuresPerSystem) || 2);
     const contentWidth = Math.min(source.width - headerWidth, measureWidth * measuresInSystem);
+    // Size the Stage 4 canvas to the complete music area instead of clipping it
+    // to a fixed 900px internal width. CSS scales this Stage 4 canvas only when
+    // the browser viewport is narrower; the other views keep their own sizing.
+    STAGE4_VIEW_WIDTH = headerWidth + contentWidth;
     const rightEdge = headerWidth + contentWidth;
 
     STAGE4_HEADER_WIDTH = headerWidth;
     STAGE4_CONTENT_WIDTH = contentWidth;
-    STAGE4_RIGHT_EDGE = Math.min(STAGE4_VIEW_WIDTH - 8, rightEdge);
+    STAGE4_RIGHT_EDGE = Math.max(STAGE4_HEADER_WIDTH + 1, rightEdge - 8);
 
     // The strip starts with one permanent header, followed by the note area
     // of each system in chronological order. Headers of later systems are
