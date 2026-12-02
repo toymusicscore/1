@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp373
+demp374
 </title>
 <style>
 
@@ -18120,6 +18120,35 @@ function showStaffScoreStage3() {
             rendered.push({ note, x, y: yy, step, baseY, isTreble, spelling, accidental, info: noteDurationInfo(note) });
         }
 
+        // Separate close noteheads in simultaneous chords. The score uses
+        // large circular labels in some modes, so adjacent staff positions
+        // need more horizontal clearance than ordinary oval noteheads.
+        // Keep the rhythmic onset unchanged; only the visual notehead x is
+        // staggered. This also gives the chord a clean, single stem anchor.
+        const closeChordNotes = new Map();
+        for (const item of rendered) {
+            const key = (item.isTreble ? "T" : "B") + ":" + String(item.note.start);
+            if (!closeChordNotes.has(key)) closeChordNotes.set(key, []);
+            closeChordNotes.get(key).push(item);
+        }
+        for (const chord of closeChordNotes.values()) {
+            if (chord.length < 2) continue;
+            chord.sort((a, b) => a.y - b.y || Number(a.note.midi) - Number(b.note.midi));
+            let previousY = null;
+            let closeIndex = 0;
+            for (const item of chord) {
+                if (previousY === null || Math.abs(item.y - previousY) >= 15) {
+                    closeIndex = 0;
+                } else {
+                    closeIndex++;
+                }
+                // Alternate noteheads horizontally when their vertical
+                // separation is too small to keep them visually distinct.
+                if (closeIndex > 0) item.x += (closeIndex % 2 ? 1 : -1) * 12;
+                previousY = item.y;
+            }
+        }
+
         // Connect simultaneous right- and left-hand onsets with a light dotted
         // guide in the inter-staff gap only. Chords at the same onset share one
         // connector, keeping the notation clear and avoiding notehead collisions.
@@ -18368,9 +18397,13 @@ function showStaffScoreStage3() {
             const anchor = unit.stemUp
                 ? unit.notes.reduce((a, b) => a.y > b.y ? a : b)
                 : unit.notes.reduce((a, b) => a.y < b.y ? a : b);
+            // The stem belongs to the chord's outer anchor notehead, not the
+            // unshifted onset x. This keeps the stem attached after seconds
+            // and close intervals have been horizontally staggered.
+            unit.x = anchor.x;
             unit.y = anchor.y;
-            unit.stemX = unit.x + (unit.stemUp ? 5.5 : -5.5);
-            unit.stemEndY = unit.y + (unit.stemUp ? -1 : 1) * Math.max(34, 3.5 * lineGap);
+            unit.stemX = anchor.x + (unit.stemUp ? 5.5 : -5.5);
+            unit.stemEndY = unit.y + (unit.stemUp ? -1 : 1) * Math.max(38, 4 * lineGap);
             unit.stemUp = unit.stemUp;
             unit.beamable = unit.info.flags > 0 && unit.notes.every(n => n.info.flags > 0);
             stemUnits.push(unit);
@@ -18469,7 +18502,7 @@ function showStaffScoreStage3() {
             // Keep a normal minimum stem length for every note in the beam.
             // If an intermediate note would leave only a tiny stem, shift the
             // complete straight beam outward just enough to satisfy it.
-            const minimumBeamStemLength = Math.max(34, 3.5 * lineGap);
+            const minimumBeamStemLength = Math.max(38, 4 * lineGap);
             const rawBeamYAt = x => y1 + (y2 - y1) * ((x - first.stemX) / dx);
             let outwardShift = 0;
             for (const item of group) {
