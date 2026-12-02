@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp371
+demp372
 </title>
 <style>
 
@@ -17525,32 +17525,11 @@ function stage3GetSignatureForKey(segment) {
     const sharpRoots = [0, 7, 2, 9, 4, 11, 6, 1];
     const flatRoots  = [0, 5, 10, 3, 8, 1, 6, 11];
 
-    // Respect the spelling of the estimated key when an enharmonic major
-    // key can be represented with either sharps or flats. For example,
-    // B-flat minor (rootPc 10) has D-flat major as its relative major;
-    // choosing the sharp-side C-sharp major first would incorrectly produce
-    // A-sharp-oriented notation instead of B-flat-oriented notation.
-    const prefersFlats = /b/.test(String(keyName));
-    const prefersSharps = /#/.test(String(keyName));
+    let count = sharpRoots.indexOf(majorRoot);
+    if (count >= 0) return { type: "sharp", count, id: "s" + count };
 
-    let count;
-    if (prefersFlats) {
-        count = flatRoots.indexOf(majorRoot);
-        if (count >= 0) return { type: "flat", count, id: "f" + count };
-        count = sharpRoots.indexOf(majorRoot);
-        if (count >= 0) return { type: "sharp", count, id: "s" + count };
-    } else if (prefersSharps) {
-        count = sharpRoots.indexOf(majorRoot);
-        if (count >= 0) return { type: "sharp", count, id: "s" + count };
-        count = flatRoots.indexOf(majorRoot);
-        if (count >= 0) return { type: "flat", count, id: "f" + count };
-    } else {
-        // For unaltered key names, retain the conventional sharp-side default.
-        count = sharpRoots.indexOf(majorRoot);
-        if (count >= 0) return { type: "sharp", count, id: "s" + count };
-        count = flatRoots.indexOf(majorRoot);
-        if (count >= 0) return { type: "flat", count, id: "f" + count };
-    }
+    count = flatRoots.indexOf(majorRoot);
+    if (count >= 0) return { type: "flat", count, id: "f" + count };
 
     return { type: "natural", count: 0, id: "s0" };
 }
@@ -18453,6 +18432,19 @@ function showStaffScoreStage3() {
             let y1 = first.stemEndY, y2 = last.stemEndY;
             const direction = first.stemUp ? 1 : -1;
             const dx = Math.max(1, last.stemX - first.stemX);
+            // Avoid excessively steep beams. The unconstrained endpoint line
+            // follows the full pitch difference, which can create very long
+            // diagonal beams and visibly uneven stems. Keep the beam nearly
+            // horizontal while preserving its overall rising/falling trend.
+            const maximumBeamSlope = 0.20;
+            const centerY = (y1 + y2) / 2;
+            const rawDeltaY = y2 - y1;
+            const limitedDeltaY = Math.max(
+                -dx * maximumBeamSlope,
+                Math.min(dx * maximumBeamSlope, rawDeltaY)
+            );
+            y1 = centerY - limitedDeltaY / 2;
+            y2 = centerY + limitedDeltaY / 2;
             // Keep a normal minimum stem length for every note in the beam.
             // If an intermediate note would leave only a tiny stem, shift the
             // complete straight beam outward just enough to satisfy it.
