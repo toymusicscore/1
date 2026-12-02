@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp377
+demp378
 </title>
 <style>
 
@@ -17768,6 +17768,7 @@ function showStaffScoreStage3() {
     const maxKeySignatureSymbols = solfegeMode ? 0 : 7;
     const timeSignatureReserve = 34;
     const noteStartX = signatureX + maxKeySignatureSymbols * 13 + timeSignatureReserve + 12;
+    stage4Layout = { headerX: noteStartX, measureWidth, measuresPerSystem };
     const staffTop = 126;
     const staffGap = 126;
     const lineGap = 10;
@@ -18595,6 +18596,7 @@ const VIEW = {
 // beginning of the next measure; the fixed key-signature area stays visible,
 // while the score area is advanced to show the continuation of the score.
 // -----------------------------------------------------------------------------
+let stage4Layout = null;
 let stage4Strip = null;
 let stage4AnimationId = null;
 let stage4LastFrame = 0;
@@ -18605,8 +18607,9 @@ const STAGE4_SYSTEM_HEIGHT = 270;
 const STAGE4_CROP_TOP = 70;
 const STAGE4_CROP_HEIGHT = 235;
 const STAGE4_VIEW_WIDTH = 900;
-const STAGE4_HEADER_WIDTH = 165; // clef and key-signature area remains fixed
-const STAGE4_RIGHT_EDGE = 875;
+let STAGE4_HEADER_WIDTH = 165; // updated to the first barline after the key signature
+let STAGE4_RIGHT_EDGE = 875;  // updated to the final barline of the displayed system
+let STAGE4_CONTENT_WIDTH = 710;
 
 function stage4StopAnimation() {
     stage4Running = false;
@@ -18622,14 +18625,15 @@ function stage4DrawFrame() {
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Keep the clefs and key signature stationary.
+    // Fixed left panel: clefs, key signature, time signature, and the
+    // first barline. The playhead never enters this panel.
     const headerWidth = Math.min(STAGE4_HEADER_WIDTH, stage4Strip.width);
     ctx.drawImage(stage4Strip,
         0, 0, headerWidth, STAGE4_CROP_HEIGHT,
         0, 0, headerWidth, STAGE4_CROP_HEIGHT);
 
-    // The note area is stationary while the cursor crosses it. At each wrap,
-    // its source advances by one measure so the next measure appears at left.
+    // The score panel is a continuous strip made by joining the measure
+    // contents of successive Stage 3 systems. Only this panel advances.
     const sourceX = STAGE4_HEADER_WIDTH + stage4SourceOffset;
     const available = Math.max(0, stage4Strip.width - sourceX);
     const drawWidth = Math.min(STAGE4_VIEW_WIDTH - STAGE4_HEADER_WIDTH, available);
@@ -18639,7 +18643,16 @@ function stage4DrawFrame() {
             STAGE4_HEADER_WIDTH, 0, drawWidth, STAGE4_CROP_HEIGHT);
     }
 
-    // Moving playhead.
+    // Keep the barline at the boundary between the fixed header and
+    // the moving score area visible at all times.
+    ctx.strokeStyle = "#222";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(STAGE4_HEADER_WIDTH, 0);
+    ctx.lineTo(STAGE4_HEADER_WIDTH, STAGE4_CROP_HEIGHT - 1);
+    ctx.stroke();
+
+    // Moving playhead, restricted to the score area.
     ctx.strokeStyle = "#d22";
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -18658,7 +18671,9 @@ function stage4DrawFrame() {
 function showStaffScoreStage4() {
     stage4StopAnimation();
     $("stage4Controls").style.display = "block";
-    // Render the complete Stage 3 score, then preserve it off-screen.
+
+    // Render the complete Stage 3 score, then split every system into
+    // (1) a fixed clef/key/time-signature panel and (2) its measure area.
     showStaffScoreStage3();
     const source = document.createElement("canvas");
     source.width = canvas.width;
@@ -18666,16 +18681,35 @@ function showStaffScoreStage4() {
     source.getContext("2d").drawImage(canvas, 0, 0);
 
     const systems = Math.max(1, Math.floor((source.height - 160) / STAGE4_SYSTEM_HEIGHT));
+    const layout = stage4Layout || {};
+    const headerWidth = Math.max(80, Math.min(source.width - 80, Number(layout.headerX) || 165));
+    const measureWidth = Math.max(80, Number(layout.measureWidth) || 220);
+    const measuresInSystem = Math.max(1, Number(layout.measuresPerSystem) || 2);
+    const contentWidth = Math.min(source.width - headerWidth, measureWidth * measuresInSystem);
+    const rightEdge = headerWidth + contentWidth;
+
+    STAGE4_HEADER_WIDTH = headerWidth;
+    STAGE4_CONTENT_WIDTH = contentWidth;
+    STAGE4_RIGHT_EDGE = Math.min(STAGE4_VIEW_WIDTH - 8, rightEdge);
+
+    // The strip starts with one permanent header, followed by the note area
+    // of each system in chronological order. Headers of later systems are
+    // deliberately omitted so they do not interrupt the scrolling music.
     const strip = document.createElement("canvas");
-    strip.width = source.width * systems;
+    strip.width = headerWidth + contentWidth * systems;
     strip.height = STAGE4_CROP_HEIGHT;
     const stripCtx = strip.getContext("2d");
+    stripCtx.drawImage(source,
+        0, STAGE4_CROP_TOP, headerWidth, STAGE4_CROP_HEIGHT,
+        0, 0, headerWidth, STAGE4_CROP_HEIGHT);
+
     for (let i = 0; i < systems; i++) {
         const sy = STAGE4_CROP_TOP + i * STAGE4_SYSTEM_HEIGHT;
         stripCtx.drawImage(source,
-            0, sy, source.width, STAGE4_CROP_HEIGHT,
-            i * source.width, 0, source.width, STAGE4_CROP_HEIGHT);
+            headerWidth, sy, contentWidth, STAGE4_CROP_HEIGHT,
+            headerWidth + i * contentWidth, 0, contentWidth, STAGE4_CROP_HEIGHT);
     }
+
     stage4Strip = strip;
     stage4SourceOffset = 0;
     stage4CursorX = STAGE4_HEADER_WIDTH;
@@ -18697,16 +18731,17 @@ function stage4Animate(timestamp) {
         const speed = Math.max(20, Math.min(300, Number($("stage4Speed").value) || 90));
         stage4CursorX += speed * elapsed;
         if (stage4CursorX >= STAGE4_RIGHT_EDGE) {
-            // Move to the next measure: retain the key-signature header,
-            // advance the score source, and restart the cursor after it.
-            const visibleMeasureArea = STAGE4_RIGHT_EDGE - STAGE4_HEADER_WIDTH;
-            const measuresPerScreenValue = Math.max(1, Number(measuresPerScreen) || 2);
-            const measureWidth = visibleMeasureArea / measuresPerScreenValue;
-            stage4SourceOffset += measureWidth;
-            stage4CursorX = STAGE4_HEADER_WIDTH;
-            if (STAGE4_HEADER_WIDTH + stage4SourceOffset >= stage4Strip.width) {
-                stage4SourceOffset = Math.max(0, stage4Strip.width - STAGE4_VIEW_WIDTH);
+            // The playhead has crossed the complete visible measure region.
+            // Return it to the first barline and bring the next score section
+            // into the left side of the music panel. The key-signature panel
+            // remains untouched.
+            if (stage4SourceOffset + STAGE4_CONTENT_WIDTH * 2 > stage4Strip.width - STAGE4_HEADER_WIDTH + 0.5) {
+                // No further system remains: stop at the final barline.
+                stage4CursorX = STAGE4_RIGHT_EDGE;
                 stage4Pause();
+            } else {
+                stage4SourceOffset += STAGE4_CONTENT_WIDTH;
+                stage4CursorX = STAGE4_HEADER_WIDTH;
             }
         }
         stage4DrawFrame();
