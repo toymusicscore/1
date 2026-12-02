@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp375
+demp376
 </title>
 <style>
 
@@ -262,7 +262,15 @@ demp375
 <input type="button" id="btnForwardOnePage" value="▶▶" onclick="goForwardOnePage()">
 <input type="button" id="btnLastMeasure" value="▶|" onclick="goToLastMeasure()">
   
-<div id="mainPage">
+<div id="stage4Controls" style="display:none; margin:8px 0;">
+    <input type="button" value="▶ Start" onclick="stage4Start()">
+    <input type="button" value="Ⅱ Pause" onclick="stage4Pause()">
+    <input type="button" value="↺ Reset" onclick="stage4Reset()">
+    <label style="font-size:80%; margin-left:10px">Scroll speed</label>
+    <input id="stage4Speed" type="number" value="90" min="20" max="300" step="10" style="width:55px"> px/sec
+    <span style="font-size:80%; margin-left:8px">(prototype playback simulation)</span>
+</div>
+<div id="mainPage" style="position:relative; overflow:hidden; max-width:100%;">
     <canvas id="canvas"></canvas>
 </div>
 
@@ -404,6 +412,7 @@ demp375
 	<option value="4"> Shape Beat </option>
 	<option value="5"> Shape Measure </option>
 	<option value="8"> Staff Score (Stage 3) </option>
+	<option value="9"> Animated Staff (Stage 4 prototype) </option>
 	</select>
 <br>
 <label style="font-size:70%">Measures per staff-score line</label>
@@ -18575,10 +18584,133 @@ const VIEW = {
     SHAPEMEASURE:5,
     SIMILARITY: 6,
     MOTIF: 7,
-    STAGE3: 8
+    STAGE3: 8,
+    STAGE4: 9
 };
 
+
+// -----------------------------------------------------------------------------
+// Stage 4 prototype: horizontally scrolling, two-staff playback display.
+// The Stage 3 renderer remains the source of notation; this prototype stitches
+// its systems into one long strip and scrolls that strip behind a fixed cursor.
+// -----------------------------------------------------------------------------
+let stage4Strip = null;
+let stage4AnimationId = null;
+let stage4LastFrame = 0;
+let stage4Offset = 0;
+let stage4Running = false;
+const STAGE4_SYSTEM_HEIGHT = 270;
+const STAGE4_CROP_TOP = 70;
+const STAGE4_CROP_HEIGHT = 235;
+const STAGE4_VIEW_WIDTH = 900;
+const STAGE4_CURSOR_X = 360;
+
+function stage4StopAnimation() {
+    stage4Running = false;
+    if (stage4AnimationId !== null) cancelAnimationFrame(stage4AnimationId);
+    stage4AnimationId = null;
+}
+
+function stage4DrawFrame() {
+    if (!stage4Strip) return;
+    canvas.width = STAGE4_VIEW_WIDTH;
+    canvas.height = STAGE4_CROP_HEIGHT + 35;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const sourceX = Math.max(0, stage4Offset - STAGE4_CURSOR_X);
+    ctx.drawImage(
+        stage4Strip,
+        sourceX, 0,
+        Math.min(STAGE4_VIEW_WIDTH, stage4Strip.width - sourceX), STAGE4_CROP_HEIGHT,
+        0, 0,
+        Math.min(STAGE4_VIEW_WIDTH, stage4Strip.width - sourceX), STAGE4_CROP_HEIGHT
+    );
+    // Fixed playhead: the score moves from right to left underneath it.
+    ctx.strokeStyle = "#d22";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(STAGE4_CURSOR_X, 8);
+    ctx.lineTo(STAGE4_CURSOR_X, STAGE4_CROP_HEIGHT + 5);
+    ctx.stroke();
+    ctx.fillStyle = "#d22";
+    ctx.beginPath();
+    ctx.moveTo(STAGE4_CURSOR_X - 5, 8);
+    ctx.lineTo(STAGE4_CURSOR_X + 5, 8);
+    ctx.lineTo(STAGE4_CURSOR_X, 16);
+    ctx.closePath();
+    ctx.fill();
+}
+
+function showStaffScoreStage4() {
+    stage4StopAnimation();
+    $("stage4Controls").style.display = "block";
+    // Render the complete Stage 3 score first, then preserve it off-screen.
+    showStaffScoreStage3();
+    const source = document.createElement("canvas");
+    source.width = canvas.width;
+    source.height = canvas.height;
+    source.getContext("2d").drawImage(canvas, 0, 0);
+
+    const systems = Math.max(1, Math.floor((source.height - 160) / STAGE4_SYSTEM_HEIGHT));
+    const strip = document.createElement("canvas");
+    strip.width = source.width * systems;
+    strip.height = STAGE4_CROP_HEIGHT;
+    const stripCtx = strip.getContext("2d");
+    for (let i = 0; i < systems; i++) {
+        const sy = STAGE4_CROP_TOP + i * STAGE4_SYSTEM_HEIGHT;
+        stripCtx.drawImage(
+            source,
+            0, sy, source.width, STAGE4_CROP_HEIGHT,
+            i * source.width, 0, source.width, STAGE4_CROP_HEIGHT
+        );
+    }
+    stage4Strip = strip;
+    stage4Offset = 0;
+    stage4DrawFrame();
+}
+
+function stage4Start() {
+    if (!stage4Strip) showStaffScoreStage4();
+    if (stage4Running) return;
+    stage4Running = true;
+    stage4LastFrame = 0;
+    stage4AnimationId = requestAnimationFrame(stage4Animate);
+}
+
+function stage4Animate(timestamp) {
+    if (!stage4Running) return;
+    if (stage4LastFrame) {
+        const elapsed = Math.min(0.05, (timestamp - stage4LastFrame) / 1000);
+        const speed = Math.max(20, Math.min(300, Number($("stage4Speed").value) || 90));
+        stage4Offset += speed * elapsed;
+        const end = Math.max(0, stage4Strip.width - STAGE4_VIEW_WIDTH + STAGE4_CURSOR_X);
+        if (stage4Offset >= end) {
+            stage4Offset = end;
+            stage4DrawFrame();
+            stage4Pause();
+            return;
+        }
+        stage4DrawFrame();
+    }
+    stage4LastFrame = timestamp;
+    stage4AnimationId = requestAnimationFrame(stage4Animate);
+}
+
+function stage4Pause() {
+    stage4StopAnimation();
+}
+
+function stage4Reset() {
+    stage4StopAnimation();
+    stage4Offset = 0;
+    stage4DrawFrame();
+}
+
+
 function showSelectedView() {
+
+    $("stage4Controls").style.display = practiceSettings.viewSelect === VIEW.STAGE4 ? "block" : "none";
 
     switch (practiceSettings.viewSelect) {
 
@@ -18619,7 +18751,13 @@ function showSelectedView() {
             break;
 
         case VIEW.STAGE3:
+            stage4StopAnimation();
+            $("stage4Controls").style.display = "none";
             showStaffScoreStage3();
+            break;
+
+        case VIEW.STAGE4:
+            showStaffScoreStage4();
             break;
     }
 }
