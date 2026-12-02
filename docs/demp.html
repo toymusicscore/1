@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp385
+demp386
 </title>
 <style>
 
@@ -18309,49 +18309,15 @@ function showStaffScoreStage3() {
         // Draw eighth and sixteenth rests as vector paths. This avoids font
         // substitution and keeps the number of flags/dots musically correct.
         function drawRestGlyph(x, y, info) {
-            if (info.name === "eighth" || info.name === "sixteenth") {
-                ctx.save();
-                ctx.strokeStyle = "#111";
-                ctx.fillStyle = "#111";
-                ctx.lineWidth = 2.8;
-                ctx.lineCap = "round";
-                ctx.lineJoin = "round";
-
-                // Main slanted stem and upper hook of the rest symbol.
-                ctx.beginPath();
-                ctx.moveTo(x + 5, y - 12);
-                ctx.bezierCurveTo(x + 8, y - 15, x + 13, y - 12, x + 11, y - 8);
-                ctx.bezierCurveTo(x + 9, y - 4, x + 3, y - 1, x + 1, y + 3);
-                ctx.bezierCurveTo(x - 1, y + 6, x - 2, y + 9, x - 3, y + 11);
-                ctx.stroke();
-
-                // Eighth rest: one flag and one dot. Sixteenth rest: two
-                // flags and two vertically arranged dots.
-                if (info.name === "sixteenth") {
-                    ctx.beginPath();
-                    ctx.moveTo(x + 5, y - 5);
-                    ctx.bezierCurveTo(x + 11, y - 8, x + 13, y - 3, x + 9, y + 1);
-                    ctx.bezierCurveTo(x + 6, y + 4, x + 2, y + 6, x + 1, y + 9);
-                    ctx.stroke();
-                }
-
-                ctx.beginPath();
-                ctx.arc(x - 3, y + 13, 1.9, 0, Math.PI * 2);
-                ctx.fill();
-                if (info.name === "sixteenth") {
-                    ctx.beginPath();
-                    ctx.arc(x + 1, y + 7, 1.9, 0, Math.PI * 2);
-                    ctx.fill();
-                }
-                ctx.restore();
-                return;
-            }
-
-            // Use standard musical-symbol glyphs for quarter and longer rests.
+            // Use the dedicated Unicode musical-rest symbols rather than
+            // approximate hand-drawn shapes. No augmentation dots are shown.
             const restCodePoints = {
                 whole: 0x1D13A,
                 half: 0x1D13B,
-                quarter: 0x1D13C
+                quarter: 0x1D13C,
+                eighth: 0x1D13D,
+                sixteenth: 0x1D13E,
+                "thirty-second": 0x1D13F
             };
             const codePoint = restCodePoints[info.name] ?? restCodePoints.quarter;
             ctx.save();
@@ -18359,6 +18325,7 @@ function showStaffScoreStage3() {
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
             ctx.fillStyle = "#111";
+            // Whole and half rests sit on opposite sides of the middle line.
             const restY = info.name === "whole" ? y + 5 : info.name === "half" ? y - 5 : y;
             ctx.fillText(String.fromCodePoint(codePoint), x, restY);
             ctx.restore();
