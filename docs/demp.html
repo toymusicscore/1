@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp384
+demp385
 </title>
 <style>
 
@@ -18381,9 +18381,16 @@ function showStaffScoreStage3() {
                 if (measure < firstMeasure || measure >= lastMeasure) break;
                 const barEnd = Math.min(stopTick, (measure + 1) * measureTicks);
                 const remaining = barEnd - cursor;
-                const unit = restUnits.find(u => u.q * quarterTicks <= remaining + 1);
+                // Select the symbol from the actual silent duration. Use a
+                // small floating-point tolerance only; do not round a shorter
+                // rest up to a longer value.
+                const tolerance = 0.001;
+                const unit = restUnits.find(u =>
+                    u.q * quarterTicks <= remaining + tolerance
+                );
                 if (!unit) break;
-                const duration = Math.min(remaining, unit.q * quarterTicks);
+                const duration = unit.q * quarterTicks;
+                if (duration > remaining + tolerance) break;
                 const info = { ...unit, duration, dotted: false };
                 const measureX = noteStartX + (measure - firstMeasure) * measureWidth;
                 const x = measureX + 14 + ((cursor % measureTicks) / measureTicks) * (measureWidth - 14);
