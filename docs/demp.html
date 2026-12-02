@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp386
+demp387
 </title>
 <style>
 
@@ -18311,13 +18311,15 @@ function showStaffScoreStage3() {
         function drawRestGlyph(x, y, info) {
             // Use the dedicated Unicode musical-rest symbols rather than
             // approximate hand-drawn shapes. No augmentation dots are shown.
+            // Unicode musical-rest code points: U+1D13A is MULTI REST,
+            // so ordinary rest symbols begin at U+1D13B (WHOLE REST).
             const restCodePoints = {
-                whole: 0x1D13A,
-                half: 0x1D13B,
-                quarter: 0x1D13C,
-                eighth: 0x1D13D,
-                sixteenth: 0x1D13E,
-                "thirty-second": 0x1D13F
+                whole: 0x1D13B,
+                half: 0x1D13C,
+                quarter: 0x1D13D,
+                eighth: 0x1D13E,
+                sixteenth: 0x1D13F,
+                "thirty-second": 0x1D140
             };
             const codePoint = restCodePoints[info.name] ?? restCodePoints.quarter;
             ctx.save();
