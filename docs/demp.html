@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp372
+demp373
 </title>
 <style>
 
@@ -18158,10 +18158,12 @@ function showStaffScoreStage3() {
         // exactly around the staff middle, use the first note as the tie-breaker.
         const beatStemStats = new Map();
         for (const item of rendered) {
-            const voiceKey = String(item.note.track) + ":" + String(item.note.channel);
             const measure = Math.floor(Number(item.note.start) / measureTicks);
             const beat = Math.floor((Number(item.note.start) % measureTicks) / stemBeatTicks);
-            const key = voiceKey + ":" + measure + ":" + beat + ":" + (item.isTreble ? "T" : "B");
+            // Stem direction belongs to the hand/staff, not to a MIDI track or
+            // channel. This prevents simultaneous notes on the same staff from
+            // receiving opposing stems merely because their source channels differ.
+            const key = measure + ":" + beat + ":" + (item.isTreble ? "T" : "B");
             const acc = beatStemStats.get(key) || { total: 0, count: 0, firstY: item.y, baseY: item.baseY };
             acc.total += item.y;
             acc.count += 1;
@@ -18244,32 +18246,9 @@ function showStaffScoreStage3() {
                 }
                 ctx.restore();
             }
-            if (info.name !== "whole") {
-                const voiceKey = String(item.note.track) + ":" + String(item.note.channel);
-                const measure = Math.floor(Number(item.note.start) / measureTicks);
-                const beat = Math.floor((Number(item.note.start) % measureTicks) / stemBeatTicks);
-                const directionKey = voiceKey + ":" + measure + ":" + beat + ":" + (item.isTreble ? "T" : "B");
-                const stemUp = beatStemDirections.has(directionKey)
-                    ? beatStemDirections.get(directionKey)
-                    : y > baseY + 2 * lineGap;
-                const stemX = x + (stemUp ? 5.5 : -5.5);
-                const stemLength = Math.max(34, 3.5 * lineGap);
-                const stemEndY = y + (stemUp ? -stemLength : stemLength);
-                item.stemX = stemX;
-                item.stemEndY = stemEndY;
-                item.stemUp = stemUp;
-                item.beamable = info.flags > 0;
-                // Beamable stems are drawn later, ending exactly at the beam
-                // edge. Drawing them here would leave unwanted protruding tips.
-                if (!item.beamable) {
-                    ctx.beginPath();
-                    ctx.moveTo(stemX, y);
-                    ctx.lineTo(stemX, stemEndY);
-                    ctx.strokeStyle = "#111";
-                    ctx.lineWidth = 1.2;
-                    ctx.stroke();
-                }
-            }
+            // Stem drawing is deferred until simultaneous noteheads have
+            // been collected into one chord unit. A chord must have one stem,
+            // not a separate left/right stem for every notehead.
             if (info.dotted) {
                 ctx.beginPath();
                 ctx.arc(x + 11, y - 1, 1.8, 0, Math.PI * 2);
@@ -18363,11 +18342,53 @@ function showStaffScoreStage3() {
             }
         }
 
-        // Build beam groups independently for each voice, retaining un-beamed
-        // notes in the sequence so quarter notes correctly break a beam run.
-        const beamCandidatesByVoice = new Map();
+        // Collapse simultaneous noteheads on the same staff into one stem unit.
+        // The stem attaches to the lowest note for upward stems and the highest
+        // note for downward stems, as in conventional chord notation.
+        const stemUnitsByOnset = new Map();
         for (const item of rendered) {
-            const voiceKey = String(item.note.track) + ":" + String(item.note.channel);
+            if (item.info.name === "whole") continue;
+            const measure = Math.floor(Number(item.note.start) / measureTicks);
+            const beat = Math.floor((Number(item.note.start) % measureTicks) / stemBeatTicks);
+            const directionKey = measure + ":" + beat + ":" + (item.isTreble ? "T" : "B");
+            const stemUp = beatStemDirections.has(directionKey)
+                ? beatStemDirections.get(directionKey)
+                : item.y > item.baseY + 2 * lineGap;
+            const onsetKey = (item.isTreble ? "T" : "B") + ":" + String(item.note.start);
+            if (!stemUnitsByOnset.has(onsetKey)) {
+                stemUnitsByOnset.set(onsetKey, { note: item.note, notes: [], x: item.x, isTreble: item.isTreble, stemUp, info: item.info });
+            }
+            const unit = stemUnitsByOnset.get(onsetKey);
+            unit.notes.push(item);
+            // If chord durations differ, use the shortest duration for beam safety.
+            if (item.info.flags < unit.info.flags) unit.info = item.info;
+        }
+        const stemUnits = [];
+        for (const unit of stemUnitsByOnset.values()) {
+            const anchor = unit.stemUp
+                ? unit.notes.reduce((a, b) => a.y > b.y ? a : b)
+                : unit.notes.reduce((a, b) => a.y < b.y ? a : b);
+            unit.y = anchor.y;
+            unit.stemX = unit.x + (unit.stemUp ? 5.5 : -5.5);
+            unit.stemEndY = unit.y + (unit.stemUp ? -1 : 1) * Math.max(34, 3.5 * lineGap);
+            unit.stemUp = unit.stemUp;
+            unit.beamable = unit.info.flags > 0 && unit.notes.every(n => n.info.flags > 0);
+            stemUnits.push(unit);
+            if (!unit.beamable) {
+                ctx.beginPath();
+                ctx.moveTo(unit.stemX, unit.y);
+                ctx.lineTo(unit.stemX, unit.stemEndY);
+                ctx.strokeStyle = "#111";
+                ctx.lineWidth = 1.2;
+                ctx.stroke();
+            }
+        }
+
+        // Build beam groups by staff rather than MIDI track/channel. Simultaneous
+        // chord notes have already been merged into a single stem unit above.
+        const beamCandidatesByVoice = new Map();
+        for (const item of stemUnits) {
+            const voiceKey = item.isTreble ? "treble" : "bass";
             if (!beamCandidatesByVoice.has(voiceKey)) beamCandidatesByVoice.set(voiceKey, []);
             beamCandidatesByVoice.get(voiceKey).push(item);
         }
