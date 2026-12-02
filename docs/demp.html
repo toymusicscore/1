@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp369
+demp370
 </title>
 <style>
 
@@ -415,9 +415,9 @@ demp369
 </select>
 <br>
 <label style="font-size:70%">Notation mode</label>
-<select id="stage3NotationMode" onchange="showStaffScoreStage3()" style="width:180px">
-    <option value="standard" selected>Standard key signature</option>
-    <option value="solfege">Solfege (no key signature)</option>
+<select id="stage3NotationMode" onchange="showStaffScoreStage3()" style="width:220px">
+    <option value="solfege" selected>No key signature (basic)</option>
+    <option value="standard">Conventional key signature</option>
 </select>
 <br><br>
 
@@ -17565,7 +17565,14 @@ function stage3SpellingForMidi(midi, segment) {
         signatureRootPc: segment.rootPc
     };
     const sig = stage3GetSignatureForKey(spellingKey);
-    const flat = sig ? sig.type === "flat" : [1,3,6,8,10].includes(pc);
+    // In C major (the no-key-signature reference), prefer flat spellings for
+    // chromatic notes where the flat spelling is conventional (e.g. Bb, not A#).
+    // In other estimated keys, follow the key's sharp/flat orientation.
+    const isCReferenceKey = Number(segment?.rootPc) === 0 &&
+        (!segment?.estKey || /^C(?:M|m)?$/i.test(String(segment.estKey).replace(/\s+/g, "")));
+    const flat = sig
+        ? (sig.type === "flat" || (sig.count === 0 && isCReferenceKey))
+        : [1,3,6,8,10].includes(pc);
     const pair = (flat ? namesFlat : namesSharp)[pc];
     const letter = pair[0];
     const alteration = pair[1];
@@ -17639,7 +17646,8 @@ function showStaffScoreStage3() {
     const measuresPerSystemInput = Number($("stage3MeasuresPerSystem")?.value ?? 2);
     const measuresPerSystem = Math.max(1, Math.min(4, Math.round(measuresPerSystemInput) || 2));
     const signatureSegments = stage3BuildSignatureTimeline(segments);
-    const notationMode = $("stage3NotationMode")?.value ?? "standard";
+    // No key signature is the default learning/solfege notation.
+    const notationMode = $("stage3NotationMode")?.value ?? "solfege";
     const solfegeMode = notationMode === "solfege";
     const chosen = stage3ChooseSignatures(signatureSegments).map(item => ({
         ...item,
@@ -17768,8 +17776,8 @@ function showStaffScoreStage3() {
     ctx.font = "12px Arial";
     ctx.fillText(
         solfegeMode
-            ? "Solfege mode: no key signature  |  Accidentals shown as needed"
-            : "Standard mode: one fixed key signature  |  Key names: Stage 2",
+            ? "Basic mode: no key signature  |  Accidentals shown from natural notes"
+            : "Conventional mode: one fixed key signature  |  Key names: Stage 2",
         18, 49
     );
 
