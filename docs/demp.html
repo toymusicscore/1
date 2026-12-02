@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp379
+demp380
 </title>
 <style>
 
@@ -18621,6 +18621,21 @@ function stage4DrawFrame() {
     if (!stage4Strip) return;
     canvas.width = STAGE4_VIEW_WIDTH;
     canvas.height = STAGE4_CROP_HEIGHT + 35;
+    // Fit the complete Stage 4 canvas to the browser viewport.  Set the
+    // width from the viewport rather than relying on the parent element,
+    // which may be wider than the visible page.
+    canvas.style.width = `min(${STAGE4_VIEW_WIDTH}px, calc(100vw - 40px))`;
+    canvas.style.maxWidth = 'calc(100vw - 40px)';
+    canvas.style.height = 'auto';
+    canvas.style.display = 'block';
+    canvas.style.boxSizing = 'border-box';
+    const mainPage = $("mainPage");
+    if (mainPage) {
+        mainPage.style.width = '100vw';
+        mainPage.style.maxWidth = '100vw';
+        mainPage.style.overflow = 'visible';
+        mainPage.style.boxSizing = 'border-box';
+    }
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
