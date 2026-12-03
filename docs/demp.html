@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp393
+demp384
 </title>
 <style>
 
@@ -12756,6 +12756,209 @@ function closeSegment(segment, group) {
         return newSegment;
     }
 
+    // When a complete onset group eliminates every candidate, inspect
+    // the notes in that group one at a time to identify the old segment's
+    // candidate. Stop immediately when exactly one candidate remains.
+        // Resolve the old segment candidate by checking
+    // each note in the triggering onset group.
+
+function resolveOldCandidateFromOnsetGroup(
+    candidates,
+    currentGroups,
+    group,
+    groups,
+    groupIndex
+) {
+    // Start with the candidates before the cause onset group.
+    let refinedCandidates = candidates.slice();
+
+    if (STAGE12_DEBUG) {
+        console.log("[STAGE1 FORWARD START]", {
+            tick: group.tick,
+            candidates:
+                stage12FormatCandidates(refinedCandidates)
+        });
+    }
+
+    // Evaluate each note cumulatively in the existing note order.
+    for (const note of group.notes) {
+        const pitchClass = getPitchClass(note);
+
+        const noteGroup = {
+            tick: group.tick,
+            notes: [note],
+            pitchClasses: [pitchClass]
+        };
+
+        const matchingCandidates = refinedCandidates.filter(
+            candidate =>
+                groupFitsCandidate(candidate, noteGroup) ||
+                (
+                    isMelodicMinorDescendingException(
+                        candidate,
+                        noteGroup,
+                        groups,
+                        groupIndex
+                    ) &&
+                        hasMelodicMinorEvidenceInCandidateRun(
+                            candidate,
+                            currentGroups,
+                            noteGroup,
+                            groups,
+                            groupIndex
+                        )
+                )
+        );
+
+        // Update only when at least one candidate remains.
+        // If all candidates are eliminated, ignore this note.
+        if (matchingCandidates.length > 0) {
+            refinedCandidates = matchingCandidates;
+        }
+        if (refinedCandidates.length === 1) {
+            break;
+        }
+        if (STAGE12_DEBUG) {
+            console.log("[STAGE1 FORWARD NOTE]", {
+                tick: group.tick,
+                midi: Number(note.midi),
+                pitch: stage12NoteNames[pitchClass],
+                before:
+                    stage12FormatCandidates(
+                        refinedCandidates.length > 0
+                            ? candidates.filter(c =>
+                                refinedCandidates.includes(c)
+                            )
+                            : candidates
+                    ),
+                matching:
+                    stage12FormatCandidates(matchingCandidates),
+                after:
+                    stage12FormatCandidates(refinedCandidates)
+            });
+        }
+    }
+
+    if (STAGE12_DEBUG) {
+        console.log("[STAGE1 FORWARD RESULT]", {
+            tick: group.tick,
+            candidates:
+                stage12FormatCandidates(refinedCandidates)
+        });
+    }
+
+    return refinedCandidates;
+}
+
+/*
+    function resolveOldCandidateFromOnsetGroup(
+    candidates,
+    currentGroups,
+    group,
+    groups,
+    groupIndex
+) {
+    // Every note is evaluated independently against the same
+    // original candidate set.
+    const originalCandidates = candidates.slice();
+
+    // Collect candidates uniquely identified by individual notes.
+    const resolvedCandidates = [];
+
+    if (STAGE12_DEBUG) {
+        console.log("[STAGE1 FORWARD START]", {
+            tick: group.tick,
+            candidates:
+                stage12FormatCandidates(originalCandidates)
+        });
+    }
+
+    for (const note of group.notes) {
+        const notePitchClass = getPitchClass(note);
+
+        const noteGroup = {
+            tick: group.tick,
+            notes: [note],
+            pitchClasses: [notePitchClass]
+        };
+
+        // Always start from the original candidate set.
+        const matchingCandidates = originalCandidates.filter(
+            candidate =>
+                groupFitsCandidate(candidate, noteGroup) ||
+                (
+                    isMelodicMinorDescendingException(
+                        candidate,
+                        noteGroup,
+                        groups,
+                        groupIndex
+                    ) &&
+                    hasMelodicMinorEvidenceInCandidateRun(
+                        candidate,
+                        currentGroups,
+                        group,
+                        groups,
+                        groupIndex
+                    )
+                )
+        );
+
+        if (STAGE12_DEBUG) {
+            console.log("[STAGE1 FORWARD NOTE]", {
+                tick: group.tick,
+                midi: Number(note.midi),
+                pitch: stage12NoteNames[notePitchClass],
+                before:
+                    stage12FormatCandidates(originalCandidates),
+                after:
+                    stage12FormatCandidates(matchingCandidates)
+            });
+        }
+
+        // Record a uniquely identified candidate.
+        if (matchingCandidates.length === 1) {
+            resolvedCandidates.push(matchingCandidates[0]);
+        }
+    }
+
+    // Remove duplicate candidate references.
+    const uniqueResolvedCandidates = [
+        ...new Map(
+            resolvedCandidates.map(candidate => [
+                `${candidate.root}_${candidate.mode}_${candidate.type}`,
+                candidate
+            ])
+        ).values()
+    ];
+
+    // Resolve only when all unique results agree.
+    if (uniqueResolvedCandidates.length === 1) {
+        if (STAGE12_DEBUG) {
+            console.log("[STAGE1 FORWARD RESOLVED]", {
+                tick: group.tick,
+                selected:
+                    stage12FormatCandidates(uniqueResolvedCandidates)
+            });
+        }
+
+        return uniqueResolvedCandidates[0];
+    }
+
+    if (STAGE12_DEBUG) {
+        console.log("[STAGE1 FORWARD UNRESOLVED]", {
+            tick: group.tick,
+            uniqueResults:
+                stage12FormatCandidates(uniqueResolvedCandidates),
+            reason: uniqueResolvedCandidates.length > 1
+                ? "Conflicting individual-note results"
+                : "No individual note uniquely identifies a candidate"
+        });
+    }
+
+    return null;
+}
+*/
+
     for (const group of onsetGroups) {
         if (!current) {
             current = startSegment(group);
@@ -12775,98 +12978,62 @@ function closeSegment(segment, group) {
         }
 
         const candidatesBeforeCause = current.candidates.slice();
-
-        // Evaluate every note in this simultaneous onset group
-        // independently against the same pre-group candidate set.
-        const independentMatches = [];
-
-        for (const note of group.notes) {
-            const pitchClass = getPitchClass(note);
-            const noteGroup = {
-                tick: group.tick,
-                notes: [note],
-                pitchClasses: [pitchClass]
-            };
-
-            const matchingCandidates = candidatesBeforeCause.filter(
-                candidate =>
-                    groupFitsCandidate(candidate, noteGroup) ||
-                    (
-                        isMelodicMinorDescendingException(
-                            candidate,
-                            noteGroup,
-                            onsetGroups,
-                            groupIndex
-                        ) &&
-                        hasMelodicMinorEvidenceInCandidateRun(
-                            candidate,
-                            current.groups,
-                            noteGroup,
-                            onsetGroups,
-                            groupIndex
-                        )
-                    )
-            );
-
-            // A note that matches no candidate is ignored. All other
-            // notes are evaluated from candidatesBeforeCause, not from
-            // the result of a preceding note.
-            if (matchingCandidates.length > 0) {
-                independentMatches.push(matchingCandidates);
-            }
-
-            if (STAGE12_DEBUG) {
-                console.log("[STAGE1 INDEPENDENT NOTE]", {
-                    tick: group.tick,
-                    midi: Number(note.midi),
-                    pitch: stage12NoteNames[pitchClass],
-                    baseCandidates:
-                        stage12FormatCandidates(candidatesBeforeCause),
-                    matching:
-                        stage12FormatCandidates(matchingCandidates)
-                });
-            }
-        }
-
-        // Intersect all non-empty individual results. If the results
-        // conflict, discard this onset group's narrowing effect.
-        let nextCandidates = candidatesBeforeCause.slice();
-        let groupCanNarrow = independentMatches.length > 0;
-
-        if (groupCanNarrow) {
-            const intersection = candidatesBeforeCause.filter(candidate =>
-                independentMatches.every(matches =>
-                    matches.includes(candidate)
+        const nextCandidates = current.candidates.filter(candidate =>
+            groupFitsCandidate(candidate, group) ||
+            (
+                isMelodicMinorDescendingException(
+                    candidate,
+                    group,
+                    onsetGroups,
+                    groupIndex
+                ) &&
+                hasMelodicMinorEvidenceInCandidateRun(
+                    candidate,
+                    current.groups,
+                    group,
+                    onsetGroups,
+                    groupIndex
                 )
-            );
-
-            if (intersection.length > 0) {
-                nextCandidates = intersection;
-            } else {
-                groupCanNarrow = false;
-            }
-        }
+            )
+        );
 
         if (STAGE12_DEBUG) {
-            console.log("[STAGE1 GROUP RESULT]", {
+            console.log("[STAGE1 FILTER AFTER]", {
                 groupIndex,
                 tick: group.tick,
-                before: stage12FormatCandidates(candidatesBeforeCause),
-                individualResultCount: independentMatches.length,
-                after: stage12FormatCandidates(nextCandidates),
-                ignored: !groupCanNarrow
+                beforeCount: current.candidates.length,
+                afterCount: nextCandidates.length,
+                remainingCandidates:
+                    stage12FormatCandidates(nextCandidates),
+                eliminated:
+                    current.candidates
+                        .filter(c => !nextCandidates.includes(c))
+                        .map(c => stage12FormatCandidates([c])[0])
             });
         }
 
-        // If more than one candidate existed and this group provides
-        // no consistent narrowing, ignore it and continue forward.
-        // Once only one candidate remains, a wholly incompatible group
-        // is the actual boundary trigger for the next segment.
-        const noUsableEvidence = !groupCanNarrow;
-        const singleCandidateEliminated =
-            candidatesBeforeCause.length === 1 && noUsableEvidence;
+        if (current.unresolved || nextCandidates.length === 0) {
+            // Individual-note refinement is needed only when multiple
+            // candidates survived before this onset group was evaluated.
+            if (
+                !current.unresolved &&
+                current.candidates.length > 1 &&
+                nextCandidates.length === 0
+            ) {
+                const refinedCandidates =
+                    resolveOldCandidateFromOnsetGroup(
+                        current.candidates,
+                        current.groups,
+                        group,
+                        onsetGroups,
+                        groupIndex
+                    );
 
-        if (current.unresolved || singleCandidateEliminated) {
+                current.candidates = refinedCandidates;
+                // If unresolved, retain the pre-trigger candidates.
+                // The reverse-refinement stage can then handle ambiguity.
+            }
+
             closeSegment(current, group, candidatesBeforeCause);
 
             const oldSegment = current;
@@ -12877,14 +13044,11 @@ function closeSegment(segment, group) {
             }
 
             current = newSegment;
+
             continue;
         }
 
-        // Keep the current segment intact when an ambiguous or
-        // contradictory onset group is ignored. Otherwise accept it.
-        if (groupCanNarrow) {
-            current.candidates = nextCandidates;
-        }
+        current.candidates = nextCandidates;
 
         current.onsetGroupCount++;
         current.noteCount += group.notes.length;
@@ -17343,6 +17507,78 @@ function stage3KeySignatureAlterations(signature) {
     return result;
 }
 
+function stage3ScaleMemberSpelling(midi, segment) {
+    if (!segment || segment.rootPc == null || !segment.estKey) return null;
+
+    const keyText = String(segment.estKey).trim();
+    const rootMatch = keyText.match(/^([A-Ga-g])([#b♯♭]?)/);
+    if (!rootMatch) return null;
+
+    const rootLetter = rootMatch[1].toUpperCase();
+    const rootAlterationText = rootMatch[2];
+    const rootAlteration = (rootAlterationText === "#" || rootAlterationText === "♯")
+        ? 1
+        : (rootAlterationText === "b" || rootAlterationText === "♭") ? -1 : 0;
+    const letterOrder = ["C", "D", "E", "F", "G", "A", "B"];
+    const naturalPitchClass = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+    const rootPcFromSpelling = (naturalPitchClass[rootLetter] + rootAlteration + 12) % 12;
+    const rootPc = ((Number(segment.rootPc) % 12) + 12) % 12;
+
+    // Do not apply scale-degree spelling if the written key name and root pitch disagree.
+    if (rootPcFromSpelling !== rootPc) return null;
+
+    const isMinor = /m$/.test(keyText.replace(/\s*\([NHM]\)\s*$/i, ""));
+    const scaleType = isMinor ? (segment.estScaleType || "N") : "major";
+    let degreeIntervals;
+
+    if (scaleType === "major") {
+        degreeIntervals = [
+            { intervals: [0], degree: 0 }, { intervals: [2], degree: 1 },
+            { intervals: [4], degree: 2 }, { intervals: [5], degree: 3 },
+            { intervals: [7], degree: 4 }, { intervals: [9], degree: 5 },
+            { intervals: [11], degree: 6 }
+        ];
+    } else if (scaleType === "N") {
+        degreeIntervals = [0, 2, 3, 5, 7, 8, 10].map((v, i) => ({ intervals: [v], degree: i }));
+    } else if (scaleType === "H") {
+        degreeIntervals = [0, 2, 3, 5, 7, 8, 11].map((v, i) => ({ intervals: [v], degree: i }));
+    } else if (scaleType === "M") {
+        // Melodic minor accepts both lowered and raised forms of degrees 6 and 7.
+        degreeIntervals = [
+            { intervals: [0], degree: 0 }, { intervals: [2], degree: 1 },
+            { intervals: [3], degree: 2 }, { intervals: [5], degree: 3 },
+            { intervals: [7], degree: 4 }, { intervals: [8, 9], degree: 5 },
+            { intervals: [10, 11], degree: 6 }
+        ];
+    } else {
+        return null;
+    }
+
+    const midiPc = ((Number(midi) % 12) + 12) % 12;
+    const rootLetterIndex = letterOrder.indexOf(rootLetter);
+    for (const item of degreeIntervals) {
+        const matchedInterval = item.intervals.find(interval => (rootPc + interval) % 12 === midiPc);
+        if (matchedInterval == null) continue;
+
+        const letter = letterOrder[(rootLetterIndex + item.degree) % 7];
+        const naturalPc = naturalPitchClass[letter];
+        let alteration = (midiPc - naturalPc + 12) % 12;
+        if (alteration > 6) alteration -= 12;
+
+        // Calculate the written octave from the spelled letter and accidental.
+        // This also handles octave-crossing spellings such as B# and Cb.
+        const octave = Math.floor((Number(midi) - naturalPc - alteration) / 12) - 1;
+        return {
+            letter,
+            alteration,
+            octave,
+            staffStep: octave * 7 + letterOrder.indexOf(letter),
+            naturalPc
+        };
+    }
+    return null;
+}
+
 function stage3SpellingForMidi(midi, segment) {
     const pc = ((midi % 12) + 12) % 12;
     const namesSharp = [
@@ -17353,6 +17589,12 @@ function stage3SpellingForMidi(midi, segment) {
         ["C",0], ["D",-1], ["D",0], ["E",-1], ["E",0], ["F",0],
         ["G",-1], ["G",0], ["A",-1], ["A",0], ["B",-1], ["B",0]
     ];
+
+    // Scale members are spelled by their diatonic degree for every key and scale.
+    // The same returned spelling is used by note labels and staff rendering.
+    const scaleSpelling = stage3ScaleMemberSpelling(midi, segment);
+    if (scaleSpelling) return scaleSpelling;
+
     // Enharmonic spelling follows the estimated musical key (Stage 2),
     // not the possibly retained key signature selected for readability.
     const spellingKey = {
@@ -17382,17 +17624,6 @@ function stage3SpellingForMidi(midi, segment) {
     }
 
     let pair = (flat ? namesFlat : namesSharp)[pc];
-
-    // In E-flat melodic minor, the perfect fifth is B-flat (scale degree 5).
-    // Do not spell this pitch as A-sharp, even if another spelling preference
-    // would otherwise select the sharp-side enharmonic name.
-    if (
-        segment?.estScaleType === "M" &&
-        Number(segment?.rootPc) === 3 &&
-        pc === 10
-    ) {
-        pair = ["B", -1];
-    }
 
     const letter = pair[0];
     const alteration = pair[1];
