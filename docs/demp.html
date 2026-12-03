@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp387
+demp388
 </title>
 <style>
 
@@ -17523,8 +17523,15 @@ function stage3GetSignatureForKey(segment) {
     const rootPc = segment.signatureRootPc ?? segment.rootPc;
     if (rootPc == null || !keyName) return null;
 
-    // Relative major and natural minor share a key signature.
-    const majorRoot = keyName.endsWith("m")
+    // Scale labels may include a suffix such as "Cm (H)" or "Ebm (M)".
+    // Remove that suffix before deciding whether the estimated key is minor.
+    // Relative major and minor share a key signature.
+    const normalizedKeyName = String(keyName)
+        .trim()
+        .replace(/\s*\([^)]*\)\s*$/, "")
+        .replace(/\s+/g, "");
+    const isMinorKey = /m$/i.test(normalizedKeyName);
+    const majorRoot = isMinorKey
         ? (rootPc + 3) % 12
         : rootPc;
 
@@ -17577,8 +17584,12 @@ function stage3SpellingForMidi(midi, segment) {
     // In C major (the no-key-signature reference), prefer flat spellings for
     // chromatic notes where the flat spelling is conventional (e.g. Bb, not A#).
     // In other estimated keys, follow the key's sharp/flat orientation.
+    const normalizedEstimatedKey = String(segment?.estKey ?? "")
+        .trim()
+        .replace(/\s*\([^)]*\)\s*$/, "")
+        .replace(/\s+/g, "");
     const isCReferenceKey = Number(segment?.rootPc) === 0 &&
-        (!segment?.estKey || /^C(?:M|m)?$/i.test(String(segment.estKey).replace(/\s+/g, "")));
+        (!normalizedEstimatedKey || /^C(?:M)?$/i.test(normalizedEstimatedKey));
     const flat = sig
         ? (sig.type === "flat" || (sig.count === 0 && isCReferenceKey))
         : [1,3,6,8,10].includes(pc);
