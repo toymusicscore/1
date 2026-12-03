@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp394
+demp395
 </title>
 <style>
 
@@ -4289,9 +4289,9 @@ function getLabel(midi, n_id, songId, startTick){
     if (practiceSettings.noteTextType === 0){
         nl = "";
     } else if (practiceSettings.noteTextType === 1 || practiceSettings.noteTextType === 2) {
-        // Pitch-name spelling is decided only by stage3SpellingForMidi.
-        // Both the piano-roll label and the staff renderer use this same result.
-        const spelling = stage3SpellingForMidi(midi, estimatedSegment);
+        // Context-aware spelling is shared by piano-roll labels and staff rendering.
+        const currentNote = scoreData.find(note => Number(note.n_id) === Number(n_id));
+        const spelling = stage3SpellingForNote(midi, estimatedSegment, currentNote, scoreData);
         const pc = ((midi % 12) + 12) % 12;
         if (practiceSettings.noteTextType === 1) {
             nl = spelling.alteration < 0 ? drmf1[pc] : drms1[pc];
@@ -17636,6 +17636,62 @@ function stage3SpellingForMidi(midi, segment) {
     };
 }
 
+
+// Refine a scale-based spelling using the adjacent melodic motion in the same
+// MIDI track/channel. This prevents awkward repeated-letter spellings such as
+// C natural -> C flat when the sounding motion is a descending semitone.
+function stage3SpellingForNote(midi, segment, note, allNotes) {
+    const base = stage3SpellingForMidi(midi, segment);
+    if (!note || !Array.isArray(allNotes) || !base) return base;
+
+    const track = Number(note.track);
+    const channel = Number(note.channel);
+    const start = Number(note.start) || 0;
+    const previous = allNotes
+        .filter(candidate => candidate !== note &&
+            Number(candidate.track) === track &&
+            Number(candidate.channel) === channel &&
+            (Number(candidate.start) || 0) < start &&
+            Math.abs(Number(candidate.midi) - Number(midi)) === 1)
+        .sort((a, b) => (Number(b.start) || 0) - (Number(a.start) || 0))[0];
+    if (!previous) return base;
+
+    const previousMidi = Number(previous.midi);
+    const currentMidi = Number(midi);
+    const interval = currentMidi - previousMidi;
+    if (Math.abs(interval) !== 1) return base;
+
+    const letters = ["C", "D", "E", "F", "G", "A", "B"];
+    const naturalPc = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+    const previousSegment = (allNotes === scoreData)
+        ? estimatedKeySegments.find(seg =>
+            (Number(previous.start) || 0) >= seg.startTick &&
+            (Number(previous.start) || 0) < seg.endTick)
+        : segment;
+    const previousSpelling = stage3SpellingForMidi(previousMidi, previousSegment || segment);
+
+    // Only intervene when the default scale-degree spelling repeats the
+    // previous note's letter despite a semitone step.
+    if (base.letter !== previousSpelling.letter) return base;
+
+    const previousLetterIndex = letters.indexOf(previousSpelling.letter);
+    const targetLetterIndex = (previousLetterIndex + (interval > 0 ? 1 : 6)) % 7;
+    const targetLetter = letters[targetLetterIndex];
+    const pc = ((currentMidi % 12) + 12) % 12;
+    let alteration = (pc - naturalPc[targetLetter] + 12) % 12;
+    if (alteration > 6) alteration -= 12;
+    if (Math.abs(alteration) > 2) return base;
+
+    const octave = Math.floor((currentMidi - naturalPc[targetLetter] - alteration) / 12) - 1;
+    return {
+        letter: targetLetter,
+        alteration,
+        octave,
+        staffStep: octave * 7 + targetLetterIndex,
+        naturalPc: naturalPc[targetLetter]
+    };
+}
+
 function stage3BuildSignatureTimeline(segments) {
     // Keep one fixed key signature for the entire score. Stage 2 key names
     // remain attached to their original segments and are displayed independently.
@@ -17747,7 +17803,7 @@ function showStaffScoreStage3() {
             const signatureId = item?.signature?.id ?? "none";
             if (lastSignatureId !== null && signatureId !== lastSignatureId) current.clear();
             lastSignatureId = signatureId;
-            const spelling = stage3SpellingForMidi(Number(note.midi), item?.seg);
+            const spelling = stage3SpellingForNote(Number(note.midi), item?.seg, note, notes);
             const keyAlt = stage3KeySignatureAlterations(item?.signature)[spelling.letter];
             const key = spelling.letter + ":" + spelling.octave;
             const active = current.has(key) ? current.get(key) : keyAlt;
@@ -17756,7 +17812,7 @@ function showStaffScoreStage3() {
         const item = chosen.find(s => tick >= s.seg.startTick && tick < s.seg.endTick) || chosen[0];
         const keyAlterations = stage3KeySignatureAlterations(item?.signature);
         return onsetNotes.some(note => {
-            const spelling = stage3SpellingForMidi(Number(note.midi), item?.seg);
+            const spelling = stage3SpellingForNote(Number(note.midi), item?.seg, note, notes);
             const key = spelling.letter + ":" + spelling.octave;
             const active = current.has(key) ? current.get(key) : keyAlterations[spelling.letter];
             return spelling.alteration !== active;
@@ -18145,7 +18201,7 @@ function showStaffScoreStage3() {
             const midi = Number(note.midi);
             // The spelling function is the single source of truth for the
             // note label, staff position, accidental, and spacing calculations.
-            const spelling = stage3SpellingForMidi(midi, item?.seg);
+            const spelling = stage3SpellingForNote(midi, item?.seg, note, notes);
 
             // Respect the user's configured hand assignment: the right hand is
             // written on the treble staff and the left hand on the bass staff.
