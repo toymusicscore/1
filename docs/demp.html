@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp391
+demp392
 </title>
 <style>
 
@@ -4277,81 +4277,28 @@ function getAutoLabelType(keyName) {
     return "sharp";
 }
 
-function getMelodicMinorLabel(
-    midi,
-    estimatedSegment,
-    sharpNames,
-    flatNames
-) {
-    const info = estimatedSegment;
-
-    if (
-        !info ||
-        info.estScaleType !== "M" ||
-        info.rootPc == null
-    ) {
-        return null;
-    }
-
-    const pc = ((midi % 12) + 12) % 12;
-    const interval = (pc - info.rootPc + 12) % 12;
-
-    // 6th: lowered or raised
-    if (interval === 8) return flatNames[pc];
-    if (interval === 9) return sharpNames[pc];
-
-    // 7th: lowered or raised
-    if (interval === 10) return flatNames[pc];
-    if (interval === 11) return sharpNames[pc];
-
-    return null;
-}
-
 function getLabel(midi, n_id, songId, startTick){
-
-    const measureIndex = Math.floor(startTick / ticksPerMeasure);
 
     const estimatedSegment = estimatedKeySegments.find(segment =>
         startTick >= segment.startTick &&
         startTick < segment.endTick
     );
 
-    const estimatedKey = estimatedSegment?.estKey;
-
-if (measureIndex === 20) {
-    console.log("Key label check:", estimatedKey, getAutoLabelType(estimatedKey));
-}
-
-    const labelType = estimatedSegment?.labelType ??
-        (estimatedKey ? getAutoLabelType(estimatedKey) : "sharp");
-        let nl = "";
+    let nl = "";
 
     if (practiceSettings.noteTextType === 0){
         nl = "";
-    } else if (practiceSettings.noteTextType === 1) {
-    const specialLabel = getMelodicMinorLabel(
-        midi,
-        estimatedSegment,
-        drms1,
-        drmf1
-    );
-
-    nl = specialLabel ??
-        (labelType === "flat"
-            ? drmf1[midi % 12]
-            : drms1[midi % 12]);
-
-} else if (practiceSettings.noteTextType === 2) {
-    const specialLabel = getMelodicMinorLabel(
-        midi,
-        estimatedSegment,
-        engs1,
-        engf1
-    );
-    nl = specialLabel ??
-        (labelType === "flat"
-            ? engf1[midi % 12]
-            : engs1[midi % 12]);
+    } else if (practiceSettings.noteTextType === 1 || practiceSettings.noteTextType === 2) {
+        // Pitch-name spelling is decided only by stage3SpellingForMidi.
+        // Both the piano-roll label and the staff renderer use this same result.
+        const spelling = stage3SpellingForMidi(midi, estimatedSegment);
+        const pc = ((midi % 12) + 12) % 12;
+        if (practiceSettings.noteTextType === 1) {
+            nl = spelling.alteration < 0 ? drmf1[pc] : drms1[pc];
+        } else {
+            nl = spelling.letter +
+                (spelling.alteration < 0 ? "b" : spelling.alteration > 0 ? "#" : "");
+        }
 
     }else if (practiceSettings.noteTextType === 3){
         nl = (midi % 12).toString(12);
@@ -17574,8 +17521,8 @@ function stage3SpellingForMidi(midi, segment) {
     // not the possibly retained key signature selected for readability.
     const spellingKey = {
         ...segment,
-        signatureKey: segment.estKey,
-        signatureRootPc: segment.rootPc
+        signatureKey: segment?.estKey,
+        signatureRootPc: segment?.rootPc
     };
     const sig = stage3GetSignatureForKey(spellingKey);
     // In C major (the no-key-signature reference), prefer flat spellings for
@@ -17586,9 +17533,18 @@ function stage3SpellingForMidi(midi, segment) {
         .replace(/\s+/g, "");
     const isCReferenceKey = Number(segment?.rootPc) === 0 &&
         (!segment?.estKey || /^C(?:M|m)?$/i.test(normalizedEstKey));
-    const flat = sig
+    let flat = sig
         ? (sig.type === "flat" || (sig.count === 0 && isCReferenceKey))
         : [1,3,6,8,10].includes(pc);
+
+    // Melodic-minor spelling is note-specific: lowered 6th/7th use flats,
+    // while raised 6th/7th use sharps, matching the existing label convention.
+    if (segment?.estScaleType === "M" && segment?.rootPc != null) {
+        const interval = (pc - Number(segment.rootPc) + 12) % 12;
+        if (interval === 8 || interval === 10) flat = true;
+        else if (interval === 9 || interval === 11) flat = false;
+    }
+
     const pair = (flat ? namesFlat : namesSharp)[pc];
     const letter = pair[0];
     const alteration = pair[1];
@@ -18108,35 +18064,9 @@ function showStaffScoreStage3() {
             }
 
             const midi = Number(note.midi);
-            let spelling = stage3SpellingForMidi(midi, item?.seg);
-
-            // When the selected note label is an actual pitch name (for example
-            // Bb), use that exact spelling for the staff position and accidental.
-            // This keeps the printed label and the notehead's diatonic position
-            // from being calculated independently.
-            const noteIdForSpelling = note.n_id ?? note.n_idf ?? note.id;
-            const displayedPitchLabel = String(getLabel(
-                midi,
-                noteIdForSpelling,
-                val("song1"),
-                tick
-            ) ?? "").trim();
-            const pitchLabelMatch = displayedPitchLabel.match(/^([A-Ga-g])([#♯b♭]?)(?:-?\\d+)?$/);
-            if (pitchLabelMatch) {
-                const letter = pitchLabelMatch[1].toUpperCase();
-                const accidentalText = pitchLabelMatch[2];
-                const alteration = (accidentalText === "#" || accidentalText === "♯") ? 1
-                    : (accidentalText === "b" || accidentalText === "♭") ? -1 : 0;
-                const octave = Math.floor(midi / 12) - 1;
-                const naturalPc = { C:0, D:2, E:4, F:5, G:7, A:9, B:11 }[letter];
-                spelling = {
-                    letter,
-                    alteration,
-                    octave,
-                    staffStep: octave * 7 + ({ C:0, D:1, E:2, F:3, G:4, A:5, B:6 }[letter]),
-                    naturalPc
-                };
-            }
+            // The spelling function is the single source of truth for the
+            // note label, staff position, accidental, and spacing calculations.
+            const spelling = stage3SpellingForMidi(midi, item?.seg);
 
             // Respect the user's configured hand assignment: the right hand is
             // written on the treble staff and the left hand on the bass staff.
