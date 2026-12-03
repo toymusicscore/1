@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp389
+demp390
 </title>
 <style>
 
@@ -17523,16 +17523,14 @@ function stage3GetSignatureForKey(segment) {
     const rootPc = segment.signatureRootPc ?? segment.rootPc;
     if (rootPc == null || !keyName) return null;
 
-    // Stage 2 key names may include a scale label, e.g. "Cm (H)" or
-    // "Ebm (M)". Remove that suffix before detecting the minor-key "m".
-    // Harmonic/melodic minor still share the relative-major key signature.
-    const normalizedKeyName = String(keyName)
-        .replace(/\s*\([^)]*\)\s*/g, "")
-        .trim();
-    const isMinorKey = /m$/i.test(normalizedKeyName);
-    const majorRoot = isMinorKey
-        ? (Number(rootPc) + 3) % 12
-        : Number(rootPc);
+    // Remove the scale-type suffix before testing whether this is a minor key.
+    // Stage 2 names may be formatted as "Cm (H)" or "Ebm (M)".
+    const baseKeyName = String(keyName).replace(/\s*\([NHM]\)\s*$/i, "").trim();
+
+    // Relative major and natural minor share a key signature.
+    const majorRoot = baseKeyName.endsWith("m")
+        ? (rootPc + 3) % 12
+        : rootPc;
 
     // Circle-of-fifths order: C G D A E B F# C# / F Bb Eb Ab Db Gb Cb.
     const sharpOrder = [5, 0, 7, 2, 9, 4, 11];
@@ -17583,7 +17581,11 @@ function stage3SpellingForMidi(midi, segment) {
     // In C major (the no-key-signature reference), prefer flat spellings for
     // chromatic notes where the flat spelling is conventional (e.g. Bb, not A#).
     // In other estimated keys, follow the key's sharp/flat orientation.
-    const isCReferenceKey = Number(segment?.rootPc) === 0;
+    const normalizedEstKey = String(segment?.estKey ?? "")
+        .replace(/\s*\([NHM]\)\s*$/i, "")
+        .replace(/\s+/g, "");
+    const isCReferenceKey = Number(segment?.rootPc) === 0 &&
+        (!segment?.estKey || /^C(?:M|m)?$/i.test(normalizedEstKey));
     const flat = sig
         ? (sig.type === "flat" || (sig.count === 0 && isCReferenceKey))
         : [1,3,6,8,10].includes(pc);
