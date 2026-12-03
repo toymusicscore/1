@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp390
+demp391
 </title>
 <style>
 
@@ -18108,7 +18108,36 @@ function showStaffScoreStage3() {
             }
 
             const midi = Number(note.midi);
-            const spelling = stage3SpellingForMidi(midi, item?.seg);
+            let spelling = stage3SpellingForMidi(midi, item?.seg);
+
+            // When the selected note label is an actual pitch name (for example
+            // Bb), use that exact spelling for the staff position and accidental.
+            // This keeps the printed label and the notehead's diatonic position
+            // from being calculated independently.
+            const noteIdForSpelling = note.n_id ?? note.n_idf ?? note.id;
+            const displayedPitchLabel = String(getLabel(
+                midi,
+                noteIdForSpelling,
+                val("song1"),
+                tick
+            ) ?? "").trim();
+            const pitchLabelMatch = displayedPitchLabel.match(/^([A-Ga-g])([#♯b♭]?)(?:-?\\d+)?$/);
+            if (pitchLabelMatch) {
+                const letter = pitchLabelMatch[1].toUpperCase();
+                const accidentalText = pitchLabelMatch[2];
+                const alteration = (accidentalText === "#" || accidentalText === "♯") ? 1
+                    : (accidentalText === "b" || accidentalText === "♭") ? -1 : 0;
+                const octave = Math.floor(midi / 12) - 1;
+                const naturalPc = { C:0, D:2, E:4, F:5, G:7, A:9, B:11 }[letter];
+                spelling = {
+                    letter,
+                    alteration,
+                    octave,
+                    staffStep: octave * 7 + ({ C:0, D:1, E:2, F:3, G:4, A:5, B:6 }[letter]),
+                    naturalPc
+                };
+            }
+
             // Respect the user's configured hand assignment: the right hand is
             // written on the treble staff and the left hand on the bass staff.
             // In particular, MIDI 60 in the left hand is middle C above the
