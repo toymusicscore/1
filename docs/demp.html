@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp395
+demp396
 </title>
 <style>
 
@@ -4277,7 +4277,7 @@ function getAutoLabelType(keyName) {
     return "sharp";
 }
 
-function getLabel(midi, n_id, songId, startTick){
+function getLabel(midi, n_id, songId, startTick, noteOverride = null){
 
     const estimatedSegment = estimatedKeySegments.find(segment =>
         startTick >= segment.startTick &&
@@ -4290,7 +4290,14 @@ function getLabel(midi, n_id, songId, startTick){
         nl = "";
     } else if (practiceSettings.noteTextType === 1 || practiceSettings.noteTextType === 2) {
         // Context-aware spelling is shared by piano-roll labels and staff rendering.
-        const currentNote = scoreData.find(note => Number(note.n_id) === Number(n_id));
+        // Prefer the exact note object supplied by the caller. Note IDs may
+        // repeat between tracks/channels, so an ID-only lookup can select a
+        // different note and produce a label that disagrees with staff spelling.
+        const currentNote = noteOverride || scoreData.find(note =>
+            Number(note.n_id) === Number(n_id) &&
+            Number(note.midi) === Number(midi) &&
+            Number(note.start) === Number(startTick)
+        );
         const spelling = stage3SpellingForNote(midi, estimatedSegment, currentNote, scoreData);
         const pc = ((midi % 12) + 12) % 12;
         if (practiceSettings.noteTextType === 1) {
@@ -17579,7 +17586,7 @@ function stage3ScaleMemberSpelling(midi, segment) {
     return null;
 }
 
-function stage3SpellingForMidi(midi, segment) {
+function stage3ComputeSpellingForMidi(midi, segment) {
     const pc = ((midi % 12) + 12) % 12;
     const namesSharp = [
         ["C",0], ["C",1], ["D",0], ["D",1], ["E",0], ["F",0],
@@ -17633,6 +17640,63 @@ function stage3SpellingForMidi(midi, segment) {
         letter, alteration, octave,
         staffStep: octave * 7 + ({ C:0, D:1, E:2, F:3, G:4, A:5, B:6 }[letter]),
         naturalPc
+    };
+}
+
+
+// Two-dimensional spelling table: scale identity x pitch class (0..11).
+// Each cell stores the written note name and the staff-position components
+// together, so labels and notation use one authoritative spelling record.
+const stage3SpellingTableCache = new Map();
+
+function stage3GetSpellingTableKey(segment) {
+    if (!segment) return null;
+    const scaleName = String(segment.estKey ?? "").trim();
+    if (!scaleName || segment.rootPc == null) return null;
+    const scaleType = segment.estScaleType || (/m\s*(?:\([NHM]\))?$/i.test(scaleName) ? "N" : "major");
+    return `${scaleName}|${Number(segment.rootPc)}|${scaleType}`;
+}
+
+function stage3BuildSpellingTable(segment) {
+    const key = stage3GetSpellingTableKey(segment);
+    if (!key) return null;
+    if (stage3SpellingTableCache.has(key)) return stage3SpellingTableCache.get(key);
+
+    const table = new Array(12);
+    for (let pc = 0; pc < 12; pc++) {
+        // The reference octave is used only to determine the written letter
+        // and accidental. The requested octave is recalculated at lookup time.
+        const computed = stage3ComputeSpellingForMidi(60 + pc, segment);
+        const letter = computed.letter;
+        const alteration = computed.alteration;
+        const naturalPc = computed.naturalPc;
+        const octave = 4;
+        const staffStep = octave * 7 + ["C", "D", "E", "F", "G", "A", "B"].indexOf(letter);
+        table[pc] = {
+            name: letter + (alteration < 0 ? "b" : alteration > 0 ? "#" : ""),
+            letter,
+            alteration,
+            naturalPc,
+            staffStep
+        };
+    }
+    stage3SpellingTableCache.set(key, table);
+    return table;
+}
+
+function stage3SpellingForMidi(midi, segment) {
+    const pc = ((Number(midi) % 12) + 12) % 12;
+    const table = stage3BuildSpellingTable(segment);
+    if (!table || !table[pc]) {
+        return stage3ComputeSpellingForMidi(Number(midi), segment);
+    }
+
+    const cell = table[pc];
+    const octave = Math.floor((Number(midi) - cell.naturalPc - cell.alteration) / 12) - 1;
+    return {
+        ...cell,
+        octave,
+        staffStep: octave * 7 + ["C", "D", "E", "F", "G", "A", "B"].indexOf(cell.letter)
     };
 }
 
@@ -18337,7 +18401,8 @@ function showStaffScoreStage3() {
                 Number(note.midi),
                 noteId,
                 currentSongId,
-                Number(note.start)
+                Number(note.start),
+                note
             ) ?? "");
         }
 
