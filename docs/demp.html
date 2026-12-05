@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp396
+demp397
 </title>
 <style>
 
@@ -9366,7 +9366,9 @@ function lineScore(tick){
 			}
 		}
 
-            const nl = getLabel(midi, n_id, songId, start);
+            // Pass the exact note being drawn. Matching only by note ID, pitch,
+            // and start tick can still select another track's simultaneous note.
+            const nl = getLabel(midi, n_id, songId, start, view.scoreViewData[i]);
 
                 if (nl !== ""){
 //				ctx.fillStyle=workingColor.text[1];
