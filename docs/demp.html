@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp400
+demp401
 </title>
 <style>
 
@@ -425,8 +425,8 @@ demp400
 <br>
 <label style="font-size:70%">Notation mode</label>
 <select id="stage3NotationMode" onchange="showStaffScoreStage3()" style="width:220px">
-    <option value="solfege" selected>No key signature (basic)</option>
-    <option value="standard">Conventional key signature</option>
+    <option value="reading" selected>Music Reading Mode</option>
+    <option value="standard">Standard Mode</option>
 </select>
 <br><br>
 
@@ -17649,40 +17649,73 @@ function stage3ComputeSpellingForMidi(midi, segment) {
 }
 
 
-// Two-dimensional spelling table: scale identity x pitch class (0..11).
-// Each cell stores the written note name and the staff-position components
-// together, so labels and notation use one authoritative spelling record.
+// Fixed spelling dataset: 12 relative-key scale groups x 9 usable pitch classes.
+// Relative major/minor share one group. Minor N/H/M variants are integrated.
+// Each entry is keyed by pitch class and stores one authoritative written name.
+const stage3SpellingDatasetSource = {
+    0: ["C:0", "D:2", "E:4", "F:5", "F#:6", "G:7", "G#:8", "A:9", "B:11"],
+    1: ["C:0", "Db:1", "Eb:3", "F:5", "Gb:6", "G:7", "Ab:8", "A:9", "Bb:10"],
+    2: ["C#:1", "D:2", "E:4", "F#:6", "G:7", "G#:8", "A:9", "A#:10", "B:11"],
+    3: ["C:0", "D:2", "Eb:3", "F:5", "G:7", "Ab:8", "A:9", "Bb:10", "B:11"],
+    4: ["B#:0", "C#:1", "D#:3", "E:4", "F#:6", "G#:8", "A:9", "A#:10", "B:11"],
+    5: ["C:0", "C#:1", "D:2", "E:4", "F:5", "G:7", "A:9", "Bb:10", "B:11"],
+    6: ["C:0", "Db:1", "D:2", "Eb:3", "F:5", "Gb:6", "Ab:8", "Bb:10", "Cb:11"],
+    7: ["C:0", "C#:1", "D:2", "D#:3", "E:4", "F#:6", "G:7", "A:9", "B:11"],
+    8: ["C:0", "Db:1", "D:2", "Eb:3", "E:4", "F:5", "G:7", "Ab:8", "Bb:10"],
+    9: ["C#:1", "D:2", "D#:3", "E:4", "E#:5", "F#:6", "G#:8", "A:9", "B:11"],
+    10: ["C:0", "D:2", "Eb:3", "E:4", "F:5", "F#:6", "G:7", "A:9", "Bb:10"],
+    11: ["C#:1", "D#:3", "E:4", "E#:5", "F#:6", "F##:7", "G#:8", "A#:10", "B:11"]
+};
+
+const stage3NaturalPitchClass = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const stage3SpellingTableCache = new Map();
 
-function stage3GetSpellingTableKey(segment) {
+function stage3GetScaleGroupPc(segment) {
     if (!segment) return null;
-    const scaleName = String(segment.estKey ?? "").trim();
-    if (!scaleName || segment.rootPc == null) return null;
-    const scaleType = segment.estScaleType || (/m\s*(?:\([NHM]\))?$/i.test(scaleName) ? "N" : "major");
-    return `${scaleName}|${Number(segment.rootPc)}|${scaleType}`;
+    const keyText = String(segment.estKey ?? "").trim()
+        .replace(/\s*\([NHM]\)\s*$/i, "");
+    const match = keyText.match(/^([A-Ga-g])([#b♯♭]?)(m)?$/i);
+    if (!match) return null;
+    const letter = match[1].toUpperCase();
+    const accidentalText = match[2] || "";
+    const alteration = accidentalText === "#" || accidentalText === "♯" ? 1
+        : accidentalText === "b" || accidentalText === "♭" ? -1 : 0;
+    const rootPc = (stage3NaturalPitchClass[letter] + alteration + 12) % 12;
+    return match[3] ? (rootPc + 3) % 12 : rootPc;
+}
+
+function stage3GetSpellingTableKey(segment) {
+    const groupPc = stage3GetScaleGroupPc(segment);
+    return groupPc == null ? null : String(groupPc);
 }
 
 function stage3BuildSpellingTable(segment) {
     const key = stage3GetSpellingTableKey(segment);
-    if (!key) return null;
+    if (key == null) return null;
     if (stage3SpellingTableCache.has(key)) return stage3SpellingTableCache.get(key);
 
+    const sourceEntries = stage3SpellingDatasetSource[Number(key)];
+    if (!sourceEntries || sourceEntries.length !== 9) return null;
     const table = new Array(12);
-    for (let pc = 0; pc < 12; pc++) {
-        // The reference octave is used only to determine the written letter
-        // and accidental. The requested octave is recalculated at lookup time.
-        const computed = stage3ComputeSpellingForMidi(60 + pc, segment);
-        const letter = computed.letter;
-        const alteration = computed.alteration;
-        const naturalPc = computed.naturalPc;
+    for (const source of sourceEntries) {
+        const [name, pcText] = source.split(":");
+        const pc = Number(pcText);
+        const match = name.match(/^([A-G])((?:##|bb|#|b)?)$/);
+        if (!match) continue;
+        const letter = match[1];
+        const accidentalText = match[2] || "";
+        const alteration = accidentalText === "##" ? 2
+            : accidentalText === "#" ? 1
+            : accidentalText === "bb" ? -2
+            : accidentalText === "b" ? -1 : 0;
+        const naturalPc = stage3NaturalPitchClass[letter];
         const octave = 4;
-        const staffStep = octave * 7 + ["C", "D", "E", "F", "G", "A", "B"].indexOf(letter);
         table[pc] = {
-            name: letter + (alteration < 0 ? "b" : alteration > 0 ? "#" : ""),
+            name,
             letter,
             alteration,
             naturalPc,
-            staffStep
+            staffStep: octave * 7 + ["C", "D", "E", "F", "G", "A", "B"].indexOf(letter)
         };
     }
     stage3SpellingTableCache.set(key, table);
@@ -17690,14 +17723,14 @@ function stage3BuildSpellingTable(segment) {
 }
 
 function stage3SpellingForMidi(midi, segment) {
-    const pc = ((Number(midi) % 12) + 12) % 12;
+    const numericMidi = Number(midi);
+    const pc = ((numericMidi % 12) + 12) % 12;
     const table = stage3BuildSpellingTable(segment);
     if (!table || !table[pc]) {
-        return stage3ComputeSpellingForMidi(Number(midi), segment);
+        return stage3ComputeSpellingForMidi(numericMidi, segment);
     }
-
     const cell = table[pc];
-    const octave = Math.floor((Number(midi) - cell.naturalPc - cell.alteration) / 12) - 1;
+    const octave = Math.floor((numericMidi - cell.naturalPc - cell.alteration) / 12) - 1;
     return {
         ...cell,
         octave,
@@ -17705,64 +17738,11 @@ function stage3SpellingForMidi(midi, segment) {
     };
 }
 
-
-// Refine a scale-based spelling using the adjacent melodic motion in the same
-// MIDI track/channel. This prevents awkward repeated-letter spellings such as
-// C natural -> C flat when the sounding motion is a descending semitone.
+// Keep note spelling fixed by scale-group identity and pitch class.
+// Melodic direction and neighboring notes do not alter the lookup result.
 function stage3SpellingForNoteCore(midi, segment, note, allNotes) {
-    const base = stage3SpellingForMidi(midi, segment);
-    if (!note || !Array.isArray(allNotes) || !base) return base;
-
-    const track = Number(note.track);
-    const channel = Number(note.channel);
-    const start = Number(note.start) || 0;
-    const previous = allNotes
-        .filter(candidate => candidate !== note &&
-            Number(candidate.track) === track &&
-            Number(candidate.channel) === channel &&
-            (Number(candidate.start) || 0) < start &&
-            Math.abs(Number(candidate.midi) - Number(midi)) === 1)
-        .sort((a, b) => (Number(b.start) || 0) - (Number(a.start) || 0))[0];
-    if (!previous) return base;
-
-    const previousMidi = Number(previous.midi);
-    const currentMidi = Number(midi);
-    const interval = currentMidi - previousMidi;
-    if (Math.abs(interval) !== 1) return base;
-
-    const letters = ["C", "D", "E", "F", "G", "A", "B"];
-    const naturalPc = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-    // Resolve the preceding note's own scale segment in the same way for
-    // piano-roll and staff rendering. The caller's array may be scoreData or
-    // a sorted copy, but that must not change enharmonic spelling.
-    const previousSegment = estimatedKeySegments.find(seg =>
-        (Number(previous.start) || 0) >= seg.startTick &&
-        (Number(previous.start) || 0) < seg.endTick);
-    const previousSpelling = stage3SpellingForMidi(previousMidi, previousSegment || segment);
-
-    // Only intervene when the default scale-degree spelling repeats the
-    // previous note's letter despite a semitone step.
-    if (base.letter !== previousSpelling.letter) return base;
-
-    const previousLetterIndex = letters.indexOf(previousSpelling.letter);
-    const targetLetterIndex = (previousLetterIndex + (interval > 0 ? 1 : 6)) % 7;
-    const targetLetter = letters[targetLetterIndex];
-    const pc = ((currentMidi % 12) + 12) % 12;
-    let alteration = (pc - naturalPc[targetLetter] + 12) % 12;
-    if (alteration > 6) alteration -= 12;
-    if (Math.abs(alteration) > 2) return base;
-
-    const octave = Math.floor((currentMidi - naturalPc[targetLetter] - alteration) / 12) - 1;
-    return {
-        name: targetLetter + (alteration < 0 ? "b" : alteration > 0 ? "#" : ""),
-        letter: targetLetter,
-        alteration,
-        octave,
-        staffStep: octave * 7 + targetLetterIndex,
-        naturalPc: naturalPc[targetLetter]
-    };
+    return stage3SpellingForMidi(midi, segment);
 }
-
 
 // One-shot diagnostic restricted to the 8th and 14th notes in scoreData.
 // Rendering may call this function many times, so each target is logged once.
@@ -17817,6 +17797,52 @@ function stage3SpellingForNote(midi, segment, note, allNotes) {
         }
     }
     return result;
+}
+
+// Music Reading Mode uses performer-friendly enharmonic spellings for four
+// exceptional entries while keeping the sounding pitch unchanged.
+function stage3SpellingForStaffNote(midi, segment, note, allNotes, musicReadingMode) {
+    const base = stage3SpellingForNote(midi, segment, note, allNotes);
+    if (!base || !musicReadingMode || !segment) return base;
+
+    const keyText = String(segment.estKey ?? "").trim()
+        .replace(/\s*\([NHM]\)\s*$/i, "");
+    const match = keyText.match(/^([A-Ga-g])([#b♯♭]?)(m)?$/i);
+    if (!match) return base;
+
+    const naturalPitchClass = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+    const letter = match[1].toUpperCase();
+    const accidentalText = match[2] || "";
+    const keyAlteration = accidentalText === "#" || accidentalText === "♯" ? 1
+        : accidentalText === "b" || accidentalText === "♭" ? -1 : 0;
+    const keyRootPc = (naturalPitchClass[letter] + keyAlteration + 12) % 12;
+    const isMinor = Boolean(match[3]);
+    const relativeMajorPc = isMinor ? (keyRootPc + 3) % 12 : keyRootPc;
+    const pc = ((Number(midi) % 12) + 12) % 12;
+
+    // [relative-major pitch class, sounding pitch class, easy written letter]
+    const easySpellings = [
+        [4, 0, "C"],   // E / C#m: B# -> C
+        [6, 11, "B"],  // Gb / Ebm: Cb -> B
+        [9, 5, "F"],   // A / F#m: E# -> F
+        [11, 7, "G"]  // B / G#m: F double-sharp -> G
+    ];
+    const entry = easySpellings.find(item => item[0] === relativeMajorPc && item[1] === pc);
+    if (!entry) return base;
+
+    const targetLetter = entry[2];
+    const targetAlteration = 0;
+    const targetNaturalPc = naturalPitchClass[targetLetter];
+    const octave = Math.floor((Number(midi) - targetNaturalPc - targetAlteration) / 12) - 1;
+    return {
+        ...base,
+        name: targetLetter,
+        letter: targetLetter,
+        alteration: targetAlteration,
+        naturalPc: targetNaturalPc,
+        octave,
+        staffStep: octave * 7 + ["C", "D", "E", "F", "G", "A", "B"].indexOf(targetLetter)
+    };
 }
 
 function stage3BuildSignatureTimeline(segments) {
@@ -17880,14 +17906,15 @@ function showStaffScoreStage3() {
     const measuresPerSystemInput = Number($("stage3MeasuresPerSystem")?.value ?? 2);
     const measuresPerSystem = Math.max(1, Math.min(4, Math.round(measuresPerSystemInput) || 2));
     const signatureSegments = stage3BuildSignatureTimeline(segments);
-    // No key signature is the default learning/solfege notation.
-    const notationMode = $("stage3NotationMode")?.value ?? "solfege";
-    const solfegeMode = notationMode === "solfege";
+    // Music Reading Mode has no key signature and shows each altered note
+    // independently, making every written pitch explicit for the performer.
+    const notationMode = $("stage3NotationMode")?.value ?? "reading";
+    const musicReadingMode = notationMode === "reading";
     const chosen = stage3ChooseSignatures(signatureSegments).map(item => ({
         ...item,
-        // In solfege mode, the staff has no key signature. Accidentals are
+        // In Music Reading Mode, the staff has no key signature. Accidentals are
         // therefore calculated from a natural-note baseline for every letter.
-        signature: solfegeMode ? null : item.signature
+        signature: musicReadingMode ? null : item.signature
     }));
     const measureTicks = Math.max(1, Number(ticksPerMeasure) || 1920);
     const quarterTicks = Math.max(1, Number(ticksPerQuarterNote) || measureTicks / 4);
@@ -17914,6 +17941,13 @@ function showStaffScoreStage3() {
         return 0;
     }
     function onsetNeedsAccidental(tick, onsetNotes) {
+        if (musicReadingMode) {
+            const item = chosen.find(s => tick >= s.seg.startTick && tick < s.seg.endTick) || chosen[0];
+            return onsetNotes.some(note => {
+                const spelling = stage3SpellingForStaffNote(Number(note.midi), item?.seg, note, notes, true);
+                return spelling && spelling.alteration !== 0;
+            });
+        }
         // Reconstruct the accidental state at this point in the measure.
         // This is important for naturals that cancel an accidental introduced
         // by an earlier note in the same bar: they may not differ from the key
@@ -17990,7 +18024,7 @@ function showStaffScoreStage3() {
     // Reserve room for a full seven-symbol key signature, followed by the
     // time signature, before the first measure begins.
     const signatureX = left + 54;
-    const maxKeySignatureSymbols = solfegeMode ? 0 : 7;
+    const maxKeySignatureSymbols = musicReadingMode ? 0 : 7;
     const timeSignatureReserve = 34;
     const noteStartX = signatureX + maxKeySignatureSymbols * 13 + timeSignatureReserve + 12;
     stage4Layout = { headerX: noteStartX, measureWidth, measuresPerSystem };
@@ -18010,9 +18044,9 @@ function showStaffScoreStage3() {
     ctx.fillText("Staff Score — Stage 3", 18, 27);
     ctx.font = "12px Arial";
     ctx.fillText(
-        solfegeMode
-            ? "Basic mode: no key signature  |  Accidentals shown from natural notes"
-            : "Conventional mode: one fixed key signature  |  Key names: Stage 2",
+        musicReadingMode
+            ? "Music Reading Mode: no key signature  |  Each altered note is marked"
+            : "Standard Mode: conventional notation  |  One fixed key signature",
         18, 49
     );
 
@@ -18223,7 +18257,7 @@ function showStaffScoreStage3() {
 
         const activeAtStart = chosen.find(item => systemStartTick >= item.seg.startTick && systemStartTick < item.seg.endTick) || chosen[0];
         let systemSignature = activeAtStart?.signature ?? null;
-        const signatureEndX = solfegeMode
+        const signatureEndX = musicReadingMode
             ? signatureX
             : drawKeySignature(systemSignature, signatureX, trebleY, bassY, null);
 
@@ -18328,7 +18362,7 @@ function showStaffScoreStage3() {
             const midi = Number(note.midi);
             // The spelling function is the single source of truth for the
             // note label, staff position, accidental, and spacing calculations.
-            const spelling = stage3SpellingForNote(midi, item?.seg, note, notes);
+            const spelling = stage3SpellingForStaffNote(midi, item?.seg, note, notes, musicReadingMode);
 
             // Respect the user's configured hand assignment: the right hand is
             // written on the treble staff and the left hand on the bass staff.
@@ -18354,11 +18388,13 @@ function showStaffScoreStage3() {
                 14 + ((tick % measureTicks) / measureTicks) * (measureWidth - 28)
             ));
             const sig = item?.signature;
-            const keyAlt = stage3KeySignatureAlterations(sig)[spelling.letter];
+            const keyAlt = musicReadingMode ? 0 : stage3KeySignatureAlterations(sig)[spelling.letter];
             const accidentalKey = Math.floor(tick / measureTicks) + ":" + spelling.letter + ":" + spelling.octave;
             const activeAlteration = accidentalAtBar.has(accidentalKey) ? accidentalAtBar.get(accidentalKey) : keyAlt;
-            const accidental = spelling.alteration !== activeAlteration;
-            accidentalAtBar.set(accidentalKey, spelling.alteration);
+            const accidental = musicReadingMode
+                ? spelling.alteration !== 0
+                : spelling.alteration !== activeAlteration;
+            if (!musicReadingMode) accidentalAtBar.set(accidentalKey, spelling.alteration);
             rendered.push({ note, x, y: yy, step, baseY, isTreble, spelling, accidental, info: noteDurationInfo(note) });
         }
 
@@ -18494,7 +18530,10 @@ function showStaffScoreStage3() {
                 ctx.font = "18px serif";
                 ctx.fillStyle = "#111";
                 ctx.textAlign = "left";
-                const symbol = spelling.alteration < 0 ? "♭" : spelling.alteration > 0 ? "♯" : "♮";
+                const symbol = spelling.alteration <= -2 ? "𝄫"
+                    : spelling.alteration === -1 ? "♭"
+                    : spelling.alteration >= 2 ? "𝄪"
+                    : spelling.alteration === 1 ? "♯" : "♮";
                 // Measure the actual glyph width and position it with a clear
                 // gap before the notehead; this avoids collisions across fonts.
                 const accidentalWidth = ctx.measureText(symbol).width;
