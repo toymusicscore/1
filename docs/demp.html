@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp399
+demp400
 </title>
 <style>
 
@@ -17764,41 +17764,57 @@ function stage3SpellingForNoteCore(midi, segment, note, allNotes) {
 }
 
 
-// Diagnostic wrapper: compare the segment supplied by the renderer with the
-// segment selected directly from the note onset. It logs only the two target
-// pitch classes involved in the current spelling investigation (PC 10 and 0).
+// One-shot diagnostic restricted to the 8th and 14th notes in scoreData.
+// Rendering may call this function many times, so each target is logged once.
+const stage3SpellingDiagnosticLogged = new Set();
 function stage3SpellingForNote(midi, segment, note, allNotes) {
     const result = stage3SpellingForNoteCore(midi, segment, note, allNotes);
-    const pc = ((Number(midi) % 12) + 12) % 12;
 
-    if (note && (pc === 10 || pc === 0)) {
-        const tick = Number(note.start) || 0;
-        const onsetSegment = estimatedKeySegments.find(seg =>
-            tick >= Number(seg.startTick) && tick < Number(seg.endTick)
-        ) || null;
-        const describe = seg => seg ? {
-            startTick: seg.startTick,
-            endTick: seg.endTick,
-            estKey: seg.estKey,
-            estScaleType: seg.estScaleType,
-            rootPc: seg.rootPc,
-            labelType: seg.labelType
-        } : null;
-        const base = stage3SpellingForMidi(midi, segment);
-        console.info("[ToyScore Stage3 spelling diagnostic]", {
-            noteId: note.n_id ?? note.id ?? null,
-            midi: Number(midi),
-            pitchClass: pc,
-            startTick: tick,
-            track: note.track ?? null,
-            channel: note.channel ?? null,
-            rendererSegment: describe(segment),
-            onsetMatchedSegment: describe(onsetSegment),
-            rendererTableKey: stage3GetSpellingTableKey(segment),
-            onsetTableKey: stage3GetSpellingTableKey(onsetSegment),
-            tableSpelling: base ? base.name : null,
-            finalSpelling: result ? result.name : null
-        });
+    if (note && Array.isArray(allNotes)) {
+        let noteIndex = allNotes.indexOf(note);
+        if (noteIndex < 0) {
+            noteIndex = allNotes.findIndex(candidate =>
+                Number(candidate.n_id ?? candidate.id) === Number(note.n_id ?? note.id) &&
+                Number(candidate.midi) === Number(note.midi) &&
+                Number(candidate.start) === Number(note.start) &&
+                Number(candidate.track) === Number(note.track) &&
+                Number(candidate.channel) === Number(note.channel)
+            );
+        }
+        const noteNumber = noteIndex + 1;
+
+        if ((noteNumber === 8 || noteNumber === 14) &&
+            !stage3SpellingDiagnosticLogged.has(noteNumber)) {
+            stage3SpellingDiagnosticLogged.add(noteNumber);
+            const tick = Number(note.start) || 0;
+            const onsetSegment = estimatedKeySegments.find(seg =>
+                tick >= Number(seg.startTick) && tick < Number(seg.endTick)
+            ) || null;
+            const describe = seg => seg ? {
+                startTick: seg.startTick,
+                endTick: seg.endTick,
+                estKey: seg.estKey,
+                estScaleType: seg.estScaleType,
+                rootPc: seg.rootPc,
+                labelType: seg.labelType
+            } : null;
+            const base = stage3SpellingForMidi(midi, segment);
+            console.info("[ToyScore Stage3 spelling diagnostic]", {
+                noteNumber,
+                noteId: note.n_id ?? note.id ?? null,
+                midi: Number(midi),
+                pitchClass: ((Number(midi) % 12) + 12) % 12,
+                startTick: tick,
+                track: note.track ?? null,
+                channel: note.channel ?? null,
+                rendererSegment: describe(segment),
+                onsetMatchedSegment: describe(onsetSegment),
+                rendererTableKey: stage3GetSpellingTableKey(segment),
+                onsetTableKey: stage3GetSpellingTableKey(onsetSegment),
+                tableSpelling: base ? base.name : null,
+                finalSpelling: result ? result.name : null
+            });
+        }
     }
     return result;
 }
