@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp401
+demp402
 </title>
 <style>
 
@@ -12335,8 +12335,9 @@ function buildStage12ScaleCandidates() {
     const definitions = [
         { mode: "major", type: "M", intervals: [0, 2, 4, 5, 7, 9, 11] },
         { mode: "minor", type: "N", intervals: [0, 2, 3, 5, 7, 8, 10] },
-        { mode: "minor", type: "H", intervals: [0, 2, 3, 5, 7, 8, 11] },
-        { mode: "minor", type: "M", intervals: [0, 2, 3, 5, 7, 9, 11] }
+        // Minor H is the fixed baseline. It may transition to M
+        // when a raised 6th or lowered 7th is first encountered.
+        { mode: "minor", type: "H", intervals: [0, 2, 3, 5, 7, 8, 11] }
     ];
 
     const candidates = [];
@@ -12371,6 +12372,60 @@ function stage12KeyName(root, mode) {
 }
 
 
+function stage12CandidateFitsGroup(candidate, group) {
+    if (!candidate || !(candidate.pitchClassSet instanceof Set)) {
+        return false;
+    }
+
+    const pitchClasses = group.pitchClasses || [];
+    const fitsFixedScale = pitchClasses.every(pc =>
+        candidate.pitchClassSet.has(pc)
+    );
+    if (fitsFixedScale) return true;
+
+    if (candidate.mode !== "minor" || candidate.type !== "H") {
+        return false;
+    }
+
+    // For a minor key, the H baseline already contains b6 and natural 7.
+    // The M-compatible alternatives are natural 6 and lowered 7.
+    const raised6th = (candidate.root + 9) % 12;
+    const lowered7th = (candidate.root + 10) % 12;
+    const melodicMinorAlternatives = new Set([raised6th, lowered7th]);
+
+    const alreadyActivated = candidate.melodicMinorActive === true;
+    const activeForThisGroup =
+        alreadyActivated &&
+        (candidate.melodicMinorStartTick == null ||
+         Number(group.tick) >= Number(candidate.melodicMinorStartTick));
+
+    if (activeForThisGroup) {
+        return pitchClasses.every(pc =>
+            candidate.pitchClassSet.has(pc) || melodicMinorAlternatives.has(pc)
+        );
+    }
+
+    // Backward refinement must not apply M to notes before its first
+    // qualifying event in the forward timeline.
+    if (alreadyActivated) return false;
+
+    // Before M is activated, only a group whose every out-of-H pitch
+    // is one of the two M alternatives can activate the candidate.
+    const outOfScale = pitchClasses.filter(pc =>
+        !candidate.pitchClassSet.has(pc)
+    );
+    if (
+        outOfScale.length > 0 &&
+        outOfScale.every(pc => melodicMinorAlternatives.has(pc))
+    ) {
+        candidate.melodicMinorActive = true;
+        candidate.melodicMinorStartTick = Number(group.tick);
+        return true;
+    }
+
+    return false;
+}
+
 function stage12BuildSegments() {
     const allCandidates = buildStage12ScaleCandidates();
     const notesByTick = new Map();
@@ -12387,7 +12442,10 @@ function stage12BuildSegments() {
         return candidates.map(c => {
             const root = stage12NoteNames[c.root];
             const mode = c.mode === "major" ? "Major" : "Minor";
-            return `${root}${mode}${c.type ? "(" + c.type + ")" : ""}`;
+            const displayType = c.mode === "minor" && c.melodicMinorActive
+                ? "M"
+                : c.type;
+            return `${root}${mode}${displayType ? "(" + displayType + ")" : ""}`;
         });
     }
 
@@ -12422,173 +12480,11 @@ function stage12BuildSegments() {
     }
 
     function groupFitsCandidate(candidate, group) {
-        return group.pitchClasses.every(pitchClass =>
-            candidate.pitchClassSet.has(pitchClass)
-        );
+        return stage12CandidateFitsGroup(candidate, group);
     }
 
     function getPitchClass(note) {
         return ((Number(note.midi) % 12) + 12) % 12;
-    }
-
-    function isMelodicMinorDescendingException(candidate, group, groups, index) {
-        if (
-            candidate.mode !== "minor" ||
-            candidate.type !== "M"
-        ) {
-            return false;
-        }
-
-        // Lowered 6th and 7th degrees of melodic minor.
-        const targetPcs = [
-            (candidate.root + 8) % 12,
-            (candidate.root + 10) % 12
-        ];
-
-        const hasOtherOutOfScaleNote = group.pitchClasses.some(
-            pc =>
-                !candidate.pitchClassSet.has(pc) &&
-                !targetPcs.includes(pc)
-            );
-
-        if (hasOtherOutOfScaleNote) {
-            return false;
-        }
-
-        const targetNotes = group.notes.filter(note =>
-            targetPcs.includes(getPitchClass(note))
-        );
-
-        if (targetNotes.length === 0) {
-            return false;
-        }
-
-        const targetTracks = [...new Set(
-            targetNotes.map(note => note.track)
-        )];
-
-        for (const track of targetTracks) {
-            const trackTargetNotes = targetNotes.filter(
-                note => note.track === track
-            );
-
-            const targetAverage =
-                trackTargetNotes.reduce(
-                    (sum, note) => sum + Number(note.midi), 0
-                ) / trackTargetNotes.length;
-
-            // Find the nearest preceding group on the same track.
-            let beforeAverage = null;
-
-            for (let i = index - 1; i >= 0; i--) {
-                const notes = groups[i].notes.filter(
-                    note => note.track === track
-                );
-
-                if (notes.length > 0) {
-                    beforeAverage =
-                        notes.reduce(
-                            (sum, note) => sum + Number(note.midi), 0
-                        ) / notes.length;
-                    break;
-                }
-            }
-
-            // Find the nearest following group on the same track.
-            let afterAverage = null;
-
-            for (let i = index + 1; i < groups.length; i++) {
-                const notes = groups[i].notes.filter(
-                    note => note.track === track
-                );
-
-                if (notes.length > 0) {
-                    afterAverage =
-                        notes.reduce(
-                            (sum, note) => sum + Number(note.midi), 0
-                        ) / notes.length;
-                    break;
-                }
-            }
-
-            const isAscending =
-                (beforeAverage !== null &&
-                    targetAverage > beforeAverage) ||
-                (afterAverage !== null &&
-                    afterAverage > targetAverage);
-
-            const isDescending =
-                (beforeAverage !== null &&
-                    targetAverage < beforeAverage) ||
-                (afterAverage !== null &&
-                    afterAverage < targetAverage);
-
-            if (isDescending) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    // Check whether both raised 6th and raised 7th
-    // occur within the candidate's continuous segment.
-    function hasMelodicMinorEvidenceInCandidateRun(
-        candidate,
-        currentGroups,
-        noteGroup,
-        groups,
-        groupIndex
-    ) {
-        if (
-            candidate.mode !== "minor" ||
-            candidate.type !== "M"
-        ) {
-            return false;
-        }
-
-        const raised6th = (candidate.root + 9) % 12;
-        const raised7th = (candidate.root + 11) % 12;
-
-        // Include the groups already accepted in the current segment
-        // and the group currently being evaluated.
-            const candidateRunGroups = [
-                    ...currentGroups,
-                    noteGroup
-                ];
-
-                // Look ahead while the candidate remains compatible.
-                for (let i = groupIndex + 1; i < groups.length; i++) {
-            const futureGroup = groups[i];
-
-            const fits =
-                groupFitsCandidate(candidate, futureGroup);
-
-            const descendingException =
-                !fits &&
-                isMelodicMinorDescendingException(
-                    candidate,
-                    futureGroup,
-                    groups,
-                    i
-                );
-
-            if (!fits && !descendingException) {
-                break;
-            }
-
-            candidateRunGroups.push(futureGroup);
-        }
-
-        const hasRaised6th = candidateRunGroups.some(
-            group => group.pitchClasses.includes(raised6th)
-        );
-
-        const hasRaised7th = candidateRunGroups.some(
-            group => group.pitchClasses.includes(raised7th)
-        );
-
-        return hasRaised6th && hasRaised7th;
     }
 
     // Merge both hands and all tracks.
@@ -12667,9 +12563,14 @@ function stage12BuildSegments() {
     }
 
     function startSegment(group) {
-        const candidates = allCandidates.filter(candidate =>
-            groupFitsCandidate(candidate, group)
-        );
+        const candidates = allCandidates
+            .map(candidate => ({
+                ...candidate,
+                pitchClassSet: new Set(candidate.pitchClassSet),
+                melodicMinorActive: false,
+                melodicMinorStartTick: null
+            }))
+            .filter(candidate => groupFitsCandidate(candidate, group));
 
         if (STAGE12_DEBUG) {
             console.log("[STAGE1 START]", {
@@ -12804,22 +12705,7 @@ function resolveOldCandidateFromOnsetGroup(
 
         const matchingCandidates = refinedCandidates.filter(
             candidate =>
-                groupFitsCandidate(candidate, noteGroup) ||
-                (
-                    isMelodicMinorDescendingException(
-                        candidate,
-                        noteGroup,
-                        groups,
-                        groupIndex
-                    ) &&
-                        hasMelodicMinorEvidenceInCandidateRun(
-                            candidate,
-                            currentGroups,
-                            noteGroup,
-                            groups,
-                            groupIndex
-                        )
-                )
+                groupFitsCandidate(candidate, noteGroup)
         );
 
         // Update only when at least one candidate remains.
@@ -12991,22 +12877,7 @@ function resolveOldCandidateFromOnsetGroup(
 
         const candidatesBeforeCause = current.candidates.slice();
         const nextCandidates = current.candidates.filter(candidate =>
-            groupFitsCandidate(candidate, group) ||
-            (
-                isMelodicMinorDescendingException(
-                    candidate,
-                    group,
-                    onsetGroups,
-                    groupIndex
-                ) &&
-                hasMelodicMinorEvidenceInCandidateRun(
-                    candidate,
-                    current.groups,
-                    group,
-                    onsetGroups,
-                    groupIndex
-                )
-            )
+            groupFitsCandidate(candidate, group)
         );
 
         if (STAGE12_DEBUG) {
@@ -13126,22 +12997,7 @@ function resolveOldCandidateBackward(
 
             const matchingCandidates = candidates.filter(
                 candidate =>
-                    groupFitsCandidate(candidate, noteGroup) ||
-                    (
-                        isMelodicMinorDescendingException(
-                            candidate,
-                            noteGroup,
-                            onsetGroups,
-                            groupIndex
-                        ) &&
-                        hasMelodicMinorEvidenceInCandidateRun(
-                            candidate,
-                            oldSegment.groups,
-                            noteGroup,
-                            onsetGroups,
-                            groupIndex
-                        )
-                    )
+                    groupFitsCandidate(candidate, noteGroup)
             );
 
             // Keep the previous candidates if this note
@@ -13217,22 +13073,7 @@ function resolveOldCandidateBackward(
 
             const matchingCandidates = originalCandidates.filter(
                 candidate =>
-                    groupFitsCandidate(candidate, noteGroup) ||
-                    (
-                        isMelodicMinorDescendingException(
-                            candidate,
-                            noteGroup,
-                            onsetGroups,
-                            groupIndex
-                        ) &&
-                        hasMelodicMinorEvidenceInCandidateRun(
-                            candidate,
-                            oldSegment.groups,
-                            noteGroup,
-                            onsetGroups,
-                            groupIndex
-                        )
-                    )
+                    groupFitsCandidate(candidate, noteGroup)
             );
 
             if (STAGE12_DEBUG) {
@@ -13588,28 +13429,7 @@ function isTriggerNote(note, trigger) {
     }
 */
 function groupFitsCandidate(candidate, group) {
-    if (
-        !candidate ||
-        !(candidate.pitchClassSet instanceof Set)
-    ) {
-console.error("[INVALID SCALE CANDIDATE]", {
-    candidate,
-    group: {
-        tick: group?.tick,
-        pitchClasses: group?.pitchClasses
-    },
-    candidateType: typeof candidate,
-    candidateKeys: candidate
-        ? Object.keys(candidate)
-        : null
-});
-        console.trace("[groupFitsCandidate CALL STACK]");
-        throw new Error("Invalid scale candidate");
-    }
-
-    return group.pitchClasses.every(pitchClass =>
-        candidate.pitchClassSet.has(pitchClass)
-    );
+    return stage12CandidateFitsGroup(candidate, group);
 }
 /*
     function groupFitsCandidate(candidate, group) {
@@ -14038,27 +13858,10 @@ const keyMap = new Map();
 
         if (scale.mode === "major") {
             keyMap.get(id).types.add("M");
-        }
-    }
-
-    // Determine minor type from characteristic notes.
-    for (const item of keyMap.values()) {
-        if (item.mode !== "minor") continue;
-
-        const root = item.root;
-
-        const raised6th = (root + 9) % 12;
-        const raised7th = (root + 11) % 12;
-
-        const hasRaised6th = segment.pcCounts[raised6th] > 0;
-        const hasRaised7th = segment.pcCounts[raised7th] > 0;
-
-        if (hasRaised6th && hasRaised7th) {
-            item.types.add("M");
-        } else if (hasRaised7th) {
-            item.types.add("H");
         } else {
-            item.types.add("N");
+            keyMap.get(id).types.add(
+                scale.melodicMinorActive ? "M" : scale.type
+            );
         }
     }
 
@@ -14141,7 +13944,7 @@ function keyEstimationStage12() {
     ctx.fillText("Two-stage scale-change and key estimation", 12, 26);
 
     ctx.font = "12px Arial";
-    ctx.fillText("Stage 1: scale compatibility; H requires raised 7th, M requires raised 6th and raised 7th within the segment.", 12, 48);
+    ctx.fillText("Stage 1: fixed N/H scales; an H candidate may transition to M when raised 6th or lowered 7th appears.", 12, 48);
     ctx.fillText("Stage 2: compare note counts of tonic + fifth for each surviving key candidate. A tie is left unresolved.", 12, 66);
     ctx.fillText("Bar range: The integer part is the bar number; the decimal part shows the position within that bar (0.00 = beginning, 0.50 = halfway).", 12, 86);
     ctx.fillText("Segment boundary: Start is inclusive and End is exclusive. A boundary position belongs to the next segment.", 12, 104);
