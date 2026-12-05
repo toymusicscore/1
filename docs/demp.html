@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp398
+demp399
 </title>
 <style>
 
@@ -17709,7 +17709,7 @@ function stage3SpellingForMidi(midi, segment) {
 // Refine a scale-based spelling using the adjacent melodic motion in the same
 // MIDI track/channel. This prevents awkward repeated-letter spellings such as
 // C natural -> C flat when the sounding motion is a descending semitone.
-function stage3SpellingForNote(midi, segment, note, allNotes) {
+function stage3SpellingForNoteCore(midi, segment, note, allNotes) {
     const base = stage3SpellingForMidi(midi, segment);
     if (!note || !Array.isArray(allNotes) || !base) return base;
 
@@ -17761,6 +17761,46 @@ function stage3SpellingForNote(midi, segment, note, allNotes) {
         staffStep: octave * 7 + targetLetterIndex,
         naturalPc: naturalPc[targetLetter]
     };
+}
+
+
+// Diagnostic wrapper: compare the segment supplied by the renderer with the
+// segment selected directly from the note onset. It logs only the two target
+// pitch classes involved in the current spelling investigation (PC 10 and 0).
+function stage3SpellingForNote(midi, segment, note, allNotes) {
+    const result = stage3SpellingForNoteCore(midi, segment, note, allNotes);
+    const pc = ((Number(midi) % 12) + 12) % 12;
+
+    if (note && (pc === 10 || pc === 0)) {
+        const tick = Number(note.start) || 0;
+        const onsetSegment = estimatedKeySegments.find(seg =>
+            tick >= Number(seg.startTick) && tick < Number(seg.endTick)
+        ) || null;
+        const describe = seg => seg ? {
+            startTick: seg.startTick,
+            endTick: seg.endTick,
+            estKey: seg.estKey,
+            estScaleType: seg.estScaleType,
+            rootPc: seg.rootPc,
+            labelType: seg.labelType
+        } : null;
+        const base = stage3SpellingForMidi(midi, segment);
+        console.info("[ToyScore Stage3 spelling diagnostic]", {
+            noteId: note.n_id ?? note.id ?? null,
+            midi: Number(midi),
+            pitchClass: pc,
+            startTick: tick,
+            track: note.track ?? null,
+            channel: note.channel ?? null,
+            rendererSegment: describe(segment),
+            onsetMatchedSegment: describe(onsetSegment),
+            rendererTableKey: stage3GetSpellingTableKey(segment),
+            onsetTableKey: stage3GetSpellingTableKey(onsetSegment),
+            tableSpelling: base ? base.name : null,
+            finalSpelling: result ? result.name : null
+        });
+    }
+    return result;
 }
 
 function stage3BuildSignatureTimeline(segments) {
