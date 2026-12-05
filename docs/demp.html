@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp403
+demp404
 </title>
 <style>
 
@@ -16025,16 +16025,47 @@ for (let i = 0; i < mscnt; i++) {
     // S (scale pitch-class coverage) has been removed from estimation.
     current.allCandidateScores = candidates;
 
-    // Evaluate every candidate key using the same criteria, regardless of
-    // whether the measure contains notes outside the C-major collection.
-    const eligibleCandidates = candidates;
+    // Stage 2: decide the mode of each parallel major/minor pair by
+    // comparing tonic + fifth BEFORE ranking candidates by scale coverage.
+    // This comparison must not be reduced to a tie-breaker after O: doing so
+    // can select a melodic-minor candidate even when its relative major has
+    // the stronger tonic/fifth support.
+    const tolerance = 1e-12;
+    const eligibleCandidates = candidates.filter(candidate => {
+        if (candidate.mode !== 'minor') return true;
+
+        const parallelMajorRoot = (candidate.root + 3) % 12;
+        const parallelMajor = candidates.find(item =>
+            item.mode === 'major' && item.root === parallelMajorRoot
+        );
+        if (!parallelMajor) return true;
+
+        const minorP5 = candidate.tonicFifthRatio;
+        const majorP5 = parallelMajor.tonicFifthRatio;
+
+        // A tie deliberately preserves both modes as unresolved.
+        return minorP5 + tolerance >= majorP5;
+    }).filter(candidate => {
+        if (candidate.mode !== 'major') return true;
+
+        const relativeMinorRoot = (candidate.root + 9) % 12;
+        const relativeMinorCandidates = candidates.filter(item =>
+            item.mode === 'minor' && item.root === relativeMinorRoot
+        );
+        if (relativeMinorCandidates.length === 0) return true;
+
+        const majorP5 = candidate.tonicFifthRatio;
+        const minorP5 = relativeMinorCandidates[0].tonicFifthRatio;
+
+        // A tie deliberately preserves both modes as unresolved.
+        return majorP5 + tolerance >= minorP5;
+    });
+
     let selectedCandidates = [];
 
-    // Compare candidates by O, then P5.
-    // Use T1 only as the final tie-breaker when both are equal.
+    // After the parallel-mode comparison, rank the surviving candidates by
+    // scale coverage O, then P5, then tonic ratio T1 as the final tie-breaker.
     // T1 is not multiplied into any of the existing scores.
-    const tolerance = 1e-12;
-
     const maxO = Math.max(...eligibleCandidates.map(candidate => candidate.scaleRatio));
     const bestO = eligibleCandidates.filter(candidate =>
         Math.abs(candidate.scaleRatio - maxO) <= tolerance
