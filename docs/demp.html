@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp397
+demp398
 </title>
 <style>
 
@@ -4303,8 +4303,11 @@ function getLabel(midi, n_id, songId, startTick, noteOverride = null){
         if (practiceSettings.noteTextType === 1) {
             nl = spelling.alteration < 0 ? drmf1[pc] : drms1[pc];
         } else {
-            nl = spelling.letter +
-                (spelling.alteration < 0 ? "b" : spelling.alteration > 0 ? "#" : "");
+            // The scale x pitch-class lookup table is the authoritative source
+            // for the written note name. Keep the circle label identical to
+            // the spelling record used by the staff renderer.
+            nl = spelling.name || (spelling.letter +
+                (spelling.alteration < 0 ? "b" : spelling.alteration > 0 ? "#" : ""));
         }
 
     }else if (practiceSettings.noteTextType === 3){
@@ -17729,11 +17732,12 @@ function stage3SpellingForNote(midi, segment, note, allNotes) {
 
     const letters = ["C", "D", "E", "F", "G", "A", "B"];
     const naturalPc = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-    const previousSegment = (allNotes === scoreData)
-        ? estimatedKeySegments.find(seg =>
-            (Number(previous.start) || 0) >= seg.startTick &&
-            (Number(previous.start) || 0) < seg.endTick)
-        : segment;
+    // Resolve the preceding note's own scale segment in the same way for
+    // piano-roll and staff rendering. The caller's array may be scoreData or
+    // a sorted copy, but that must not change enharmonic spelling.
+    const previousSegment = estimatedKeySegments.find(seg =>
+        (Number(previous.start) || 0) >= seg.startTick &&
+        (Number(previous.start) || 0) < seg.endTick);
     const previousSpelling = stage3SpellingForMidi(previousMidi, previousSegment || segment);
 
     // Only intervene when the default scale-degree spelling repeats the
@@ -17750,6 +17754,7 @@ function stage3SpellingForNote(midi, segment, note, allNotes) {
 
     const octave = Math.floor((currentMidi - naturalPc[targetLetter] - alteration) / 12) - 1;
     return {
+        name: targetLetter + (alteration < 0 ? "b" : alteration > 0 ? "#" : ""),
         letter: targetLetter,
         alteration,
         octave,
@@ -18398,9 +18403,25 @@ function showStaffScoreStage3() {
         function stage3GetNoteDisplayText(item) {
             if (!showNoteLabel) return "";
             const note = item.note;
+            const midi = Number(note.midi);
+            const pc = ((midi % 12) + 12) % 12;
+
+            // Use the exact spelling record already used for the staff position
+            // and accidental. Do not independently resolve the segment or
+            // recalculate the enharmonic spelling for the circular note label.
+            if (noteDisplayType === 1) {
+                return String(item.spelling.alteration < 0 ? drmf1[pc] : drms1[pc]);
+            }
+            if (noteDisplayType === 2) {
+                // Use the exact lookup-table name already used for staff
+                // position and accidental calculation.
+                return item.spelling.name || (item.spelling.letter +
+                    (item.spelling.alteration < 0 ? "b" : item.spelling.alteration > 0 ? "#" : ""));
+            }
+
             const noteId = note.n_id ?? note.n_idf ?? note.id;
             return String(getLabel(
-                Number(note.midi),
+                midi,
                 noteId,
                 currentSongId,
                 Number(note.start),
