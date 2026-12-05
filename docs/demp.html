@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp406
+demp407
 </title>
 <style>
 
@@ -13445,26 +13445,35 @@ console.log("[STAGE3 TRIGGER CHECK]", {
                 continue;
             }
 
-            const group = {
-                tick: originalGroup.tick,
-                notes,
-                pitchClasses: [
-                    ...new Set(notes.map(getPitchClass))
-                ]
-            };
+            // Evaluate simultaneous notes in their exploration order.
+            // Keep every valid narrowing; ignore only a note that would
+            // eliminate all candidates remaining at that point.
+            for (const note of notes) {
+                const noteGroup = {
+                    tick: originalGroup.tick,
+                    notes: [note],
+                    pitchClasses: [getPitchClass(note)]
+                };
 
-            const matchingCandidates = candidates.filter(
-                candidate => groupFitsCandidate(candidate, group)
-            );
+                const matchingCandidates = candidates.filter(
+                    candidate => groupFitsCandidate(candidate, noteGroup)
+                );
 
-            // Do not use an event that eliminates every candidate.
-            if (matchingCandidates.length === 0) {
-                continue;
+                // This note alone is incompatible with every remaining
+                // candidate, so ignore this note without undoing prior
+                // narrowing from earlier notes in the same onset group.
+                if (matchingCandidates.length === 0) {
+                    continue;
+                }
+
+                candidates = matchingCandidates;
+
+                // One candidate is sufficient. Stop immediately.
+                if (candidates.length === 1) {
+                    break;
+                }
             }
 
-            candidates = matchingCandidates;
-
-            // One candidate is sufficient. Stop immediately.
             if (candidates.length === 1) {
                 break;
             }
