@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp404
+demp405
 </title>
 <style>
 
@@ -16439,14 +16439,38 @@ for (let i = 0; i < mscnt; i++) {
         const isSelected = (current.selectedCandidates || []).some(selected =>
             selected.id === candidate.id
         );
+        const majorRoot = candidate.mode === 'major'
+            ? candidate.root
+            : (candidate.root + 3) % 12;
+        const minorRoot = (majorRoot + 9) % 12;
         const parallelKey = candidate.mode === 'major'
-            ? engMnr1[(candidate.root + 9) % 12] + 'm'
-            : engf1[(candidate.root + 3) % 12] + 'M';
+            ? engMnr1[minorRoot] + 'm'
+            : engf1[majorRoot] + 'M';
+
+        // Keep both sides of the relative major/minor comparison visible.
+        // P5 is identical for N/H/M variants of the same minor tonic because
+        // it is calculated only from tonic and fifth note counts.
+        const allScores = current.allCandidateScores || [];
+        const majorCandidate = allScores.find(item =>
+            item.mode === 'major' && item.root === majorRoot
+        );
+        const minorCandidate = allScores.find(item =>
+            item.mode === 'minor' && item.root === minorRoot
+        );
+        const majorP5 = majorCandidate?.tonicFifthRatio ?? null;
+        const minorP5 = minorCandidate?.tonicFifthRatio ?? null;
+        const pairDifference = majorP5 !== null && minorP5 !== null
+            ? (majorP5 - minorP5) * 100
+            : null;
+        const pairComparison = majorP5 !== null && minorP5 !== null
+            ? `M:${(majorP5 * 100).toFixed(1)} / m:${(minorP5 * 100).toFixed(1)}  ${pairDifference > 0.0000001 ? 'Major +' : pairDifference < -0.0000001 ? 'Minor +' : 'Tie'}${Math.abs(pairDifference) <= 0.0000001 ? '' : Math.abs(pairDifference).toFixed(1)}`
+            : 'Comparison unavailable';
 
         candidateRows.push({
             measure: i + 1,
             candidate,
             parallelKey,
+            pairComparison,
             isSelected
         });
     }
@@ -16488,7 +16512,7 @@ ctx.fillText(
 );
 ctx.fillText('Measure', 10, perMeasureTableTop + 42);
 ctx.fillText('Candidate key', 90, perMeasureTableTop + 42);
-ctx.fillText('Relative key', 260, perMeasureTableTop + 42);
+ctx.fillText('Relative key  |  P5 comparison (Major / minor)', 260, perMeasureTableTop + 42);
 
 // Show K1 together with its component metrics.
 ctx.textAlign = 'right';
@@ -16535,7 +16559,9 @@ for (let rowIndex = 0; rowIndex < candidateRows.length; rowIndex++) {
 
     ctx.fillText(String(row.measure), 10, y);
     ctx.fillText(candidate.label, 90, y);
-    ctx.fillText(row.parallelKey, 260, y);
+    ctx.font = '11px Arial';
+    ctx.fillText(row.parallelKey + '  ' + row.pairComparison, 260, y);
+    ctx.font = '14px Arial';
     ctx.textAlign = 'right';
     ctx.fillText(
         (candidate.scaleRatio * candidate.tonicFifthRatio * 100).toFixed(2),
