@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp402
+demp403
 </title>
 <style>
 
@@ -18136,8 +18136,15 @@ function showStaffScoreStage3() {
             // Only display an estimated key. Unresolved intervals are intentionally hidden.
             if (!item.seg.estKey) continue;
             const keyText = item.seg.estKey + (item.seg.estScaleType ? " (" + item.seg.estScaleType + ")" : "");
-            const measureOffset = (tick - systemStartTick) / measureTicks;
-            const labelX = noteStartX + measureOffset * measureWidth + 2;
+            // Align the key label with the actual onset layout used for noteheads.
+            // Using a proportional tick position here can shift the label when
+            // collision-avoidance spacing moves an onset horizontally.
+            const labelMeasure = Math.floor(tick / measureTicks);
+            const labelMeasureOffset = labelMeasure - firstMeasure;
+            const labelWithinMeasure = noteXByTick.get(tick) ?? (
+                14 + ((tick % measureTicks) / measureTicks) * (measureWidth - 28)
+            );
+            const labelX = noteStartX + labelMeasureOffset * measureWidth + labelWithinMeasure + 2;
             ctx.font = "12px Arial";
             const labelWidth = ctx.measureText(keyText).width;
             let labelRow = keyLabelRows.findIndex(rowEndX => labelX >= rowEndX + 6);
