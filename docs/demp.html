@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp412
+demp413
 </title>
 <style>
 
@@ -18946,34 +18946,36 @@ function showNoteMenu(x, y){
     // Use viewport coordinates consistently with the canvas click event.
     // Clamp the menu so it remains reachable near the screen edges.
     menu.style.position = "fixed";
-    menu.style.left = Math.max(8, Math.min(x, window.innerWidth - 280)) + "px";
-    menu.style.top = Math.max(8, Math.min(y, window.innerHeight - 180)) + "px";
+    menu.style.left = "8px";
+    menu.style.top = "8px";
     menu.style.maxWidth = Math.max(180, window.innerWidth - 16) + "px";
     menu.style.maxHeight = Math.max(120, window.innerHeight - 16) + "px";
     menu.style.overflow = "auto";
     menu.style.display = "block";
 
+    // Measure after the menu is visible, then place the whole menu near
+    // the clicked note. If there is not enough room below, open upward.
     requestAnimationFrame(() => {
         const rect = menu.getBoundingClientRect();
-        if (rect.right > window.innerWidth - 8) {
-            menu.style.left = Math.max(8, window.innerWidth - rect.width - 8) + "px";
-        }
-        if (rect.bottom > window.innerHeight - 8) {
-            menu.style.top = Math.max(8, window.innerHeight - rect.height - 8) + "px";
-        }
+        const left = Math.max(8, Math.min(x, window.innerWidth - rect.width - 8));
+        const top = (y + rect.height + 8 <= window.innerHeight)
+            ? y
+            : Math.max(8, y - rect.height);
+        menu.style.left = left + "px";
+        menu.style.top = top + "px";
     });
 
 }
   
 function refreshNoteSubmenuLayout() {
     const menu = $("noteMenu");
-    const rect = menu.getBoundingClientRect();
-    if (rect.right > window.innerWidth - 8) {
-        menu.style.left = Math.max(8, window.innerWidth - rect.width - 8) + "px";
-    }
-    if (rect.bottom > window.innerHeight - 8) {
-        menu.style.top = Math.max(8, window.innerHeight - rect.height - 8) + "px";
-    }
+    requestAnimationFrame(() => {
+        const rect = menu.getBoundingClientRect();
+        const left = Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8));
+        const top = Math.max(8, Math.min(rect.top, window.innerHeight - rect.height - 8));
+        menu.style.left = left + "px";
+        menu.style.top = top + "px";
+    });
 }
 
 function saveStage3NoteAnnotations() {
@@ -19964,11 +19966,14 @@ function showMarkerSubMenu(category){
                     showMarkerSubMenu("Width");
                     break;
 
-                case "Width":
-                    currentMarker.width = item;
-                    selectedNote.marker = structuredClone(currentMarker);
-                    setMarker();
+                case "Width": {
+                    currentMarker.width = Number(item);
+                    const targetNote = selectedNote;
+                    if (!targetNote) return;
+                    targetNote.marker = structuredClone(currentMarker);
+                    setMarker(targetNote);
                     break;
+                }
             }
 
         };
@@ -19980,23 +19985,22 @@ function showMarkerSubMenu(category){
 }
 
 
-function setMarker(){
+function setMarker(targetNote = selectedNote){
 
-    if(!selectedNote) return;
+    if(!targetNote) return;
 
-	selectedNote.marker = structuredClone(currentMarker);
+    targetNote.marker = structuredClone(currentMarker);
+    markerVisible = true;
 
+    // Save and redraw while the target note reference is still available.
     redrawNoteEditorView();
 
     $("noteMenu").style.display = "none";
-
     $("mainNoteMenu").style.display = "block";
-
-	$("textMenu").style.display = "none";
+    $("textMenu").style.display = "none";
+    $("textMenu").innerHTML = "";
 
     selectedNote = null;
-
-	markerVisible = true;
 }
 
 function hideMarker(){
