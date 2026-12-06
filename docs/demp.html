@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp411
+demp412
 </title>
 <style>
 
@@ -3680,6 +3680,11 @@ let inputMode = MODE.PLAY;
 let inputMemo = false;
 
 function inputRouter(e){
+
+    // Stage 3 has its own staff-note click handler. Do not run the
+    // piano-roll note editor here, otherwise one pointer action can
+    // open the annotation menu through two different event paths.
+    if (practiceSettings?.viewSelect === VIEW.STAGE3) return;
 
     // 録音中は必ず録音を優先
     if(isRecording){
@@ -18932,6 +18937,12 @@ function showNoteMenu(x, y){
 
     const menu = $("noteMenu");
 
+    // Always reopen at the top level. A previously opened submenu must
+    // not remain visible alongside the main menu on the next note click.
+    $("mainNoteMenu").style.display = "block";
+    $("textMenu").style.display = "none";
+    $("textMenu").innerHTML = "";
+
     // Use viewport coordinates consistently with the canvas click event.
     // Clamp the menu so it remains reachable near the screen edges.
     menu.style.position = "fixed";
@@ -18950,25 +18961,6 @@ function showNoteMenu(x, y){
         if (rect.bottom > window.innerHeight - 8) {
             menu.style.top = Math.max(8, window.innerHeight - rect.height - 8) + "px";
         }
-    });
-
-    document.addEventListener("keydown", function(e){
-
-        if(e.key === "Escape"){
-
-            $("noteMenu").style.display = "none";
-
-            selectedNote = null;
-        }
-
-    });
-
-    document.addEventListener("keydown", function(e){
-
-        if(e.key === "Escape"){
-            hideNoteMenu();
-        }
-
     });
 
 }
@@ -19027,8 +19019,21 @@ function hideNoteMenu(){
 
     $("noteMenu").style.display = "none";
 
+    // Leave the menu in a clean state for its next opening.
+    $("mainNoteMenu").style.display = "block";
+    $("textMenu").style.display = "none";
+    $("textMenu").innerHTML = "";
+
     selectedNote = null;
 }
+
+// Register one Escape handler, rather than adding another handler each
+// time the note menu is opened.
+document.addEventListener("keydown", function(e){
+    if (e.key === "Escape" && $("noteMenu").style.display !== "none") {
+        hideNoteMenu();
+    }
+});
 
 let selectedNote = null;
 
