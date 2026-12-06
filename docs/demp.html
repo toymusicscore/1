@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp409
+demp410
 </title>
 <style>
 
@@ -2975,6 +2975,7 @@ function initializeScoreSystem(){
 
 	recordData = recordDataLocal;
 	scoreData  = scoreMain;
+    loadStage3NoteAnnotations();
 
 	const tempoTrackData = createTempoTrack(rawMidi);
 	const beatTrackData  = createBeatTrack(rawMidi);
@@ -4375,6 +4376,7 @@ function getViewInfo(){
 
 
 let notePosition = [];
+let stage3NoteHitPositions = [];
 
 let fingerVisible = true;
 let markerVisible = true;
@@ -17512,6 +17514,7 @@ function stage3ChooseSignatures(segments) {
 }
 
 function showStaffScoreStage3() {
+    stage3NoteHitPositions = [];
     if (!Array.isArray(scoreData) || scoreData.length === 0) {
         canvas.width = 900;
         canvas.height = 260;
@@ -18063,6 +18066,10 @@ function showStaffScoreStage3() {
             }
         }
 
+        // Save the final notehead positions after chord-spacing adjustments.
+        // Click targets reference the original shared note objects.
+        stage3NoteHitPositions = rendered.map(item => ({ note: item.note, x: item.x, y: item.y }));
+
         // Connect simultaneous right- and left-hand onsets with a light dotted
         // guide in the inter-staff gap only. Chords at the same onset share one
         // connector, keeping the notation clear and avoiding notehead collisions.
@@ -18216,6 +18223,62 @@ function showStaffScoreStage3() {
                 ctx.beginPath();
                 ctx.arc(x + 11, y - 1, 1.8, 0, Math.PI * 2);
                 ctx.fill();
+            }
+
+            // Render the same note-attached annotations used by the piano roll.
+            const note = item.note;
+            if (note.finger !== undefined && note.finger !== null && note.finger !== "" && fingerVisible && noteDisplayType !== 11 && noteDisplayType !== 12) {
+                ctx.save();
+                ctx.font = "bold 12px Arial";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillStyle = "#174ea6";
+                ctx.fillText(String(note.finger), x, y - 19);
+                ctx.restore();
+            }
+            if (note.marker && markerVisible) {
+                ctx.save();
+                ctx.strokeStyle = note.marker.color || "#ff0000";
+                ctx.lineWidth = Number(note.marker.width) || 2;
+                const r = 10;
+                ctx.beginPath();
+                switch (note.marker.shape) {
+                    case "Square": ctx.rect(x-r, y-r, 2*r, 2*r); break;
+                    case "Triangle": ctx.moveTo(x, y-r); ctx.lineTo(x+r, y+r); ctx.lineTo(x-r, y+r); ctx.closePath(); break;
+                    case "Diamond": ctx.moveTo(x, y-r); ctx.lineTo(x+r, y); ctx.lineTo(x, y+r); ctx.lineTo(x-r, y); ctx.closePath(); break;
+                    case "Heart":
+                        ctx.moveTo(x, y+r); ctx.bezierCurveTo(x-r*1.8, y, x-r, y-r*1.5, x, y-r/2);
+                        ctx.bezierCurveTo(x+r, y-r*1.5, x+r*1.8, y, x, y+r); break;
+                    case "Star": drawStar(ctx, x, y, r); break;
+                    case "Pentagon": drawPentagon(ctx, x, y, r); break;
+                    case "Hexagon": drawHexagon(ctx, x, y, r); break;
+                    case "Heptagon": drawPolygon(ctx, x, y, r, 7); break;
+                    case "Octagon": drawPolygon(ctx, x, y, r, 8); break;
+                    case "Nonagon": drawPolygon(ctx, x, y, r, 9); break;
+                    case "Decagon": drawPolygon(ctx, x, y, r, 10); break;
+                    default: ctx.arc(x, y, r, 0, Math.PI*2); break;
+                }
+                ctx.stroke();
+                ctx.restore();
+            }
+            if (note.symbol && symbolVisible) {
+                ctx.save();
+                ctx.font = "bold 13px Arial";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "bottom";
+                ctx.fillStyle = "#7b1fa2";
+                ctx.fillText(String(note.symbol), x, y - 25);
+                ctx.restore();
+            }
+            if (note.comment && commentVisible) {
+                ctx.save();
+                ctx.font = "11px Arial";
+                ctx.textAlign = "left";
+                ctx.textBaseline = "top";
+                ctx.fillStyle = "#333";
+                const commentX = note.commentPosition === "Right" ? x + 14 : x - 14;
+                ctx.fillText(String(note.comment), commentX, y + 12, 150);
+                ctx.restore();
             }
         }
 
@@ -18838,6 +18901,29 @@ function editNote(e){
 }
 
 
+// In Stage 3, clicking a notehead opens the existing piano-roll annotation menu.
+// Coordinates are scaled from the displayed canvas back to its drawing buffer.
+if (!canvas.dataset.stage3EditHandler) {
+    canvas.dataset.stage3EditHandler = "1";
+    canvas.addEventListener("click", function(e) {
+        if (practiceSettings?.viewSelect !== VIEW.STAGE3) return;
+        const rect = canvas.getBoundingClientRect();
+        const sx = canvas.width / Math.max(1, rect.width);
+        const sy = canvas.height / Math.max(1, rect.height);
+        const x = (e.clientX - rect.left) * sx;
+        const y = (e.clientY - rect.top) * sy;
+        let best = -1, bestDistance = Infinity;
+        for (let i = 0; i < stage3NoteHitPositions.length; i++) {
+            const hit = stage3NoteHitPositions[i];
+            const distance = Math.hypot(x - hit.x, y - hit.y);
+            if (distance < 20 && distance < bestDistance) { best = i; bestDistance = distance; }
+        }
+        if (best < 0) return;
+        selectedNote = stage3NoteHitPositions[best].note;
+        showNoteMenu(e.clientX, e.clientY);
+    });
+}
+
 function showNoteMenu(x, y){
 
     const menu = $("noteMenu");
@@ -18868,6 +18954,45 @@ function showNoteMenu(x, y){
 
 }
   
+function saveStage3NoteAnnotations() {
+    const songId = val("song1");
+    if (!songId || !Array.isArray(scoreData)) return;
+    let all = {};
+    try { all = JSON.parse(localStorage.getItem("stage3NoteAnnotations") || "{}"); } catch (_) { all = {}; }
+    const song = {};
+    for (const note of scoreData) {
+        if (note.n_id == null) continue;
+        const data = {};
+        for (const key of ["finger", "marker", "symbol", "comment", "commentPosition"]) {
+            if (note[key] !== undefined && note[key] !== null && note[key] !== "") data[key] = note[key];
+        }
+        if (Object.keys(data).length) song[String(note.n_id)] = data;
+    }
+    all[songId] = song;
+    localStorage.setItem("stage3NoteAnnotations", JSON.stringify(all));
+}
+
+function loadStage3NoteAnnotations() {
+    const songId = val("song1");
+    if (!songId || !Array.isArray(scoreData)) return;
+    let all = {};
+    try { all = JSON.parse(localStorage.getItem("stage3NoteAnnotations") || "{}"); } catch (_) { all = {}; }
+    const song = all[songId] || {};
+    for (const note of scoreData) {
+        const data = song[String(note.n_id)];
+        if (!data) continue;
+        for (const key of ["finger", "marker", "symbol", "comment", "commentPosition"]) {
+            if (Object.prototype.hasOwnProperty.call(data, key)) note[key] = data[key];
+        }
+    }
+}
+
+function redrawNoteEditorView() {
+    saveStage3NoteAnnotations();
+    if (practiceSettings?.viewSelect === VIEW.STAGE3) showStaffScoreStage3();
+    else lineScore(pauseTick);
+}
+
 function hideNoteMenu(){
 
     $("noteMenu").style.display = "none";
@@ -18879,7 +19004,7 @@ let selectedNote = null;
 
 function updateNote(){
 
-    lineScore(pauseTick);
+    redrawNoteEditorView();
 
     $("noteMenu").style.display = "none";
 
@@ -18925,6 +19050,7 @@ function setFinger(finger){
         );
 
     }
+    saveStage3NoteAnnotations();
 }
 
 function hideFinger(){
@@ -18942,8 +19068,7 @@ function deleteFinger(){
     if(!selectedNote) return;
 
     selectedNote.finger = null;
-
-    lineScore(pauseTick);
+    redrawNoteEditorView();
 
 }
 
@@ -19512,7 +19637,7 @@ function setComment(comment, position){
 
 	selectedNote.commentPosition = position;
 
-    lineScore(pauseTick);
+    redrawNoteEditorView();
 
     $("noteMenu").style.display = "none";
 
@@ -19711,7 +19836,7 @@ function setSymbol(symbol){
 
     selectedNote.symbol = symbol;
 
-    lineScore(pauseTick);
+    redrawNoteEditorView();
 
     $("noteMenu").style.display = "none";
 
@@ -19815,7 +19940,7 @@ function setMarker(){
 
 	selectedNote.marker = structuredClone(currentMarker);
 
-    lineScore(pauseTick);
+    redrawNoteEditorView();
 
     $("noteMenu").style.display = "none";
 
@@ -19830,12 +19955,12 @@ function setMarker(){
 
 function hideMarker(){
 	markerVisible = false;
-    lineScore(pauseTick);
+    redrawNoteEditorView();
 }
 
 function showMarker(){
     markerVisible = true;
-    lineScore(pauseTick);
+    redrawNoteEditorView();
 }
 
 function deleteMarker(){
@@ -19844,19 +19969,19 @@ function deleteMarker(){
 
     selectedNote.marker = null;
 
-    lineScore(pauseTick);
+    redrawNoteEditorView();
 
 }
 
 
 function hideSymbol(){
 	symbolVisible = false;
-    lineScore(pauseTick);
+    redrawNoteEditorView();
 }
 
 function showSymbol(){
     symbolVisible = true;
-    lineScore(pauseTick);
+    redrawNoteEditorView();
 }
 
 function deleteSymbol(){
@@ -19865,19 +19990,19 @@ function deleteSymbol(){
 
     selectedNote.symbol = null;
 
-    lineScore(pauseTick);
+    redrawNoteEditorView();
 
 }
 
 
 function hideComment(){
 	commentVisible = false;
-    lineScore(pauseTick);
+    redrawNoteEditorView();
 }
 
 function showComment(){
     commentVisible = true;
-    lineScore(pauseTick);
+    redrawNoteEditorView();
 }
 
 function deleteComment(){
@@ -19886,7 +20011,7 @@ function deleteComment(){
 
     selectedNote.comment = null;
 
-    lineScore(pauseTick);
+    redrawNoteEditorView();
 
 }
 
