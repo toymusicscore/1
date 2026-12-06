@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp408
+demp409
 </title>
 <style>
 
@@ -975,7 +975,7 @@ Time between note-off and the next note-on used to release finger reach constrai
 
         <br>
 
-		<button onclick="setLabel(true)"># ⇄ b</button>
+		
 
         <br>
 
@@ -990,13 +990,6 @@ Time between note-off and the next note-on used to release finger reach constrai
 			value="Hide Finger" 
 			onclick="toggleFingerView()">
         <button onclick="deleteFinger()">Delete Finger</button>
-		<br>
-		<input 
-			id="btnToggleLabelView" 
-			type="button" 
-			value="Hide Label" 
-			onclick="toggleLabelView()">
-        <button onclick="deleteLabel()">Delete Label</button>
 		<br>
 		<input 
 			id="btnToggleMarkerView" 
@@ -4340,41 +4333,6 @@ function getLabel(midi, n_id, songId, startTick, noteOverride = null){
     return nl;
 }
 
-function getLabelReverse(midi, n_id){
-
-    let nlr = "";
-
-    if (practiceSettings.noteTextType === 1){
-        // DoReMi Auto
-        nl = estimatedLabelType === "flat"
-            ? drms1[midi%12]
-            : drmf1[midi%12];
-
-    }else if (practiceSettings.noteTextType === 2){
-        // DoReMi #
-        nlr = drmf1[midi%12];
-
-    }else if (practiceSettings.noteTextType === 3){
-        // DoReMi b
-        nlr = drms1[midi%12];
-
-    }else if (practiceSettings.noteTextType === 4){
-        // C-D-E Auto
-        nl = estimatedLabelType === "flat"
-            ? engs1[midi%12]
-            : engf1[midi%12];
-
-    }else if (practiceSettings.noteTextType === 5){
-        // C-D-E #
-        nlr = engf1[midi%12];
-
-    }else if (practiceSettings.noteTextType === 6){
-        // C-D-E b
-        nlr = engs1[midi%12];
-    }
-
-    return nlr;
-}
 
 function getVisibleLength(start, stop, tick){
     return (
@@ -4419,7 +4377,6 @@ function getViewInfo(){
 let notePosition = [];
 
 let fingerVisible = true;
-let labelVisible = true;
 let markerVisible = true;
 let symbolVisible = true;
 let commentVisible = true;
@@ -9398,22 +9355,6 @@ function lineScore(tick){
 				ctx.font = "20px Arial";
 				ctx.fillText(view.scoreViewData[i].finger, x1, y);
             }
-
-			if(labelVisible && view.scoreViewData[i].label){
-				ctx.beginPath();
-				ctx.arc(x1,y,view.kw/2,0,2*Math.PI,false);
-				ctx.fillStyle = handColor;
-				ctx.fill();
-
-				ctx.fillStyle = workingColor.text[2];
-				ctx.textAlign = "center";
-				ctx.textBaseline = "middle";
-				ctx.font = "20px Arial";
-				if(view.scoreViewData[i].label=== true){
-		            getLabelReverse(midi, n_id);
-					ctx.fillText(nlr, x1, y);
-				}
-			}
 			if(symbolVisible && view.scoreViewData[i].symbol){
 
 				const symbol = view.scoreViewData[i].symbol;
@@ -9543,18 +9484,6 @@ function toggleFingerView(){
     if(!btn) return;
 
     btn.value = fingerVisible ? "Hide Finger" : "Show Finger";
-	
-	showSelectedView();
-
-}	
-
-function toggleLabelView(){
-    labelVisible = !labelVisible;
-
-    const btn = $("btnToggleLabelView");
-    if(!btn) return;
-
-    btn.value = labelVisible ? "Hide Label" : "Show Label";
 	
 	showSelectedView();
 
@@ -19019,34 +18948,6 @@ function deleteFinger(){
 }
 
 
-function setLabel(label){
-
-    if(!selectedNote) return;
-
-    selectedNote.label = label;
-
-    updateNote();
-}
-
-function hideLabel(){
-	labelVisible = false;
-    lineScore(pauseTick);
-}
-
-function showLabel(){
-    labelVisible = true;
-    lineScore(pauseTick);
-}
-
-function deleteLabel(){
-
-    if(!selectedNote) return;
-
-    selectedNote.label = null;
-
-    lineScore(pauseTick);
-
-}
 
 const songInfoData = [
     {
