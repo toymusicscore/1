@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp407
+demp408
 </title>
 <style>
 
@@ -13445,35 +13445,26 @@ console.log("[STAGE3 TRIGGER CHECK]", {
                 continue;
             }
 
-            // Evaluate simultaneous notes in their exploration order.
-            // Keep every valid narrowing; ignore only a note that would
-            // eliminate all candidates remaining at that point.
-            for (const note of notes) {
-                const noteGroup = {
-                    tick: originalGroup.tick,
-                    notes: [note],
-                    pitchClasses: [getPitchClass(note)]
-                };
+            const group = {
+                tick: originalGroup.tick,
+                notes,
+                pitchClasses: [
+                    ...new Set(notes.map(getPitchClass))
+                ]
+            };
 
-                const matchingCandidates = candidates.filter(
-                    candidate => groupFitsCandidate(candidate, noteGroup)
-                );
+            const matchingCandidates = candidates.filter(
+                candidate => groupFitsCandidate(candidate, group)
+            );
 
-                // This note alone is incompatible with every remaining
-                // candidate, so ignore this note without undoing prior
-                // narrowing from earlier notes in the same onset group.
-                if (matchingCandidates.length === 0) {
-                    continue;
-                }
-
-                candidates = matchingCandidates;
-
-                // One candidate is sufficient. Stop immediately.
-                if (candidates.length === 1) {
-                    break;
-                }
+            // Do not use an event that eliminates every candidate.
+            if (matchingCandidates.length === 0) {
+                continue;
             }
 
+            candidates = matchingCandidates;
+
+            // One candidate is sufficient. Stop immediately.
             if (candidates.length === 1) {
                 break;
             }
@@ -17646,9 +17637,9 @@ function showStaffScoreStage3() {
     let measureWidth = 220;
     const left = 26;
 
-    // Build a monotonic horizontal layout for note onsets. Simultaneous notes
-    // share an x-position; successive onsets receive extra room when needed
-    // for noteheads and accidentals.
+    // Build the onset map once. Horizontal positions are then derived only
+    // from MIDI time; collision avoidance expands the measure scale instead
+    // of pushing individual onsets away from their true time positions.
     const measureOnsets = new Map();
     for (const note of notes) {
         const tick = Math.max(0, Number(note.start) || 0);
@@ -17657,11 +17648,6 @@ function showStaffScoreStage3() {
         const onsetMap = measureOnsets.get(measure);
         if (!onsetMap.has(tick)) onsetMap.set(tick, []);
         onsetMap.get(tick).push(note);
-    }
-    function onsetExtraOffset(tick, measure) {
-        const item = chosen.find(s => tick >= s.seg.startTick && tick < s.seg.endTick) || chosen[0];
-        const systemStart = Math.floor(measure / measuresPerSystem) * measuresPerSystem * measureTicks;
-        return 0;
     }
     function onsetNeedsAccidental(tick, onsetNotes) {
         if (musicReadingMode) {
@@ -17703,46 +17689,33 @@ function showStaffScoreStage3() {
         });
     }
     function onsetMinimumGap(tick, onsetNotes) {
-        // Reserve a compact, glyph-aware allowance for the accidental,
-        // the previous notehead, and a small visible clearance.
+        // Keep enough room for an accidental, the previous notehead, and
+        // visible clearance. The time scale itself remains strictly linear.
         return onsetNeedsAccidental(tick, onsetNotes) ? 44 : 20;
     }
-    // Keep a modest inset after each barline for an accidental at the first onset,
-    // without forcing the whole measure to expand excessively.
-    function firstOnsetInset(tick, onsetNotes) {
-        return 14 + (onsetNeedsAccidental(tick, onsetNotes) ? 24 : 0);
-    }
-    // Expand the measure width only as much as required to prevent collisions.
-    for (let pass = 0; pass < 8; pass++) {
-        let requiredWidth = measureWidth;
-        for (const [measure, onsetMap] of measureOnsets) {
-            const ticks = [...onsetMap.keys()].sort((a, b) => a - b);
-            let previousX = ticks.length ? firstOnsetInset(ticks[0], onsetMap.get(ticks[0])) : 14;
-            for (let i = 0; i < ticks.length; i++) {
-                const idealX = 14 + ((ticks[i] % measureTicks) / measureTicks) * (measureWidth - 28) +
-                    onsetExtraOffset(ticks[i], measure);
-                const minGap = i === 0 ? 0 : onsetMinimumGap(ticks[i], onsetMap.get(ticks[i]));
-                const x = Math.max(idealX, previousX + minGap);
-                previousX = x;
-            }
-            requiredWidth = Math.max(requiredWidth, previousX + 18);
-        }
-        if (requiredWidth <= measureWidth + 0.5) break;
-        measureWidth = requiredWidth;
-    }
-    const noteXByTick = new Map();
-    for (const [measure, onsetMap] of measureOnsets) {
+
+    // Use one affine tick-to-x mapping throughout every measure. A fixed left
+    // inset reserves accidental space; a fixed right inset protects the barline.
+    const timeXLeftInset = 38;
+    const timeXRightInset = 14;
+    // Expand the common measure width until every adjacent onset can retain
+    // its glyph clearance without moving any individual onset off its time.
+    for (const onsetMap of measureOnsets.values()) {
         const ticks = [...onsetMap.keys()].sort((a, b) => a - b);
-        let previousX = ticks.length ? firstOnsetInset(ticks[0], onsetMap.get(ticks[0])) : 14;
-        for (let i = 0; i < ticks.length; i++) {
-            const tick = ticks[i];
-            const idealX = 14 + ((tick % measureTicks) / measureTicks) * (measureWidth - 28) +
-                onsetExtraOffset(tick, measure);
-            const minGap = i === 0 ? 0 : onsetMinimumGap(tick, onsetMap.get(tick));
-            const x = Math.max(idealX, previousX + minGap);
-            noteXByTick.set(tick, x);
-            previousX = x;
+        for (let i = 1; i < ticks.length; i++) {
+            const deltaTicks = ticks[i] - ticks[i - 1];
+            if (deltaTicks <= 0) continue;
+            const minGap = onsetMinimumGap(ticks[i], onsetMap.get(ticks[i]));
+            const requiredWidth = timeXLeftInset + timeXRightInset +
+                (minGap * measureTicks / deltaTicks);
+            measureWidth = Math.max(measureWidth, requiredWidth);
         }
+    }
+    // This is the sole horizontal time mapping used for notes, rests, and labels.
+    function stage3TimeXWithinMeasure(tick) {
+        const withinMeasure = ((Number(tick) % measureTicks) + measureTicks) % measureTicks;
+        return timeXLeftInset + (withinMeasure / measureTicks) *
+            (measureWidth - timeXLeftInset - timeXRightInset);
     }
     // Reserve room for a full seven-symbol key signature, followed by the
     // time signature, before the first measure begins.
@@ -17750,7 +17723,15 @@ function showStaffScoreStage3() {
     const maxKeySignatureSymbols = musicReadingMode ? 0 : 7;
     const timeSignatureReserve = 34;
     const noteStartX = signatureX + maxKeySignatureSymbols * 13 + timeSignatureReserve + 12;
-    stage4Layout = { headerX: noteStartX, measureWidth, measuresPerSystem };
+    stage4Layout = {
+        headerX: noteStartX,
+        measureWidth,
+        measuresPerSystem,
+        measureTicks,
+        timeXLeftInset,
+        timeXRightInset,
+        pixelsPerTick: (measureWidth - timeXLeftInset - timeXRightInset) / measureTicks
+    };
     const staffTop = 126;
     const staffGap = 126;
     const lineGap = 10;
@@ -18061,9 +18042,7 @@ function showStaffScoreStage3() {
             // collision-avoidance spacing moves an onset horizontally.
             const labelMeasure = Math.floor(tick / measureTicks);
             const labelMeasureOffset = labelMeasure - firstMeasure;
-            const labelWithinMeasure = noteXByTick.get(tick) ?? (
-                14 + ((tick % measureTicks) / measureTicks) * (measureWidth - 28)
-            );
+            const labelWithinMeasure = stage3TimeXWithinMeasure(tick);
             const labelX = noteStartX + labelMeasureOffset * measureWidth + labelWithinMeasure + 2;
             ctx.font = "12px Arial";
             const labelWidth = ctx.measureText(keyText).width;
@@ -18112,11 +18091,9 @@ function showStaffScoreStage3() {
             const step = spelling.staffStep - referenceStep;
             const yy = baseY - step * (lineGap / 2);
             const measureX = noteStartX + (measure - firstMeasure) * measureWidth;
-            // Use the precomputed monotonic onset layout so notes never reverse
-            // horizontal order and accidentals have room before their noteheads.
-            let x = measureX + (noteXByTick.get(tick) ?? (
-                14 + ((tick % measureTicks) / measureTicks) * (measureWidth - 28)
-            ));
+            // The notehead x-coordinate is a direct linear function of MIDI tick.
+            // No per-onset collision adjustment is allowed to alter its timing.
+            let x = measureX + stage3TimeXWithinMeasure(tick);
             const sig = item?.signature;
             const keyAlt = musicReadingMode ? 0 : stage3KeySignatureAlterations(sig)[spelling.letter];
             const accidentalKey = Math.floor(tick / measureTicks) + ":" + spelling.letter + ":" + spelling.octave;
@@ -18376,7 +18353,7 @@ function showStaffScoreStage3() {
                 if (duration > remaining + tolerance) break;
                 const info = { ...unit, duration, dotted: false };
                 const measureX = noteStartX + (measure - firstMeasure) * measureWidth;
-                const x = measureX + 14 + ((cursor % measureTicks) / measureTicks) * (measureWidth - 14);
+                const x = measureX + stage3TimeXWithinMeasure(cursor);
                 const isRight = voiceKey === rightVoiceKey;
                 const restY = isRight ? trebleY + 2 * lineGap : bassY + 2 * lineGap;
                 drawRestGlyph(x, restY + 2, info);
