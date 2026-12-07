@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp417
+demp418
 </title>
 <style>
 
@@ -18861,6 +18861,16 @@ function showSelectedView() {
 // Finger
 //
 
+// Keep every note-selection entry point in sync. The marker menu can be opened
+// by either the legacy canvas handler or the Stage 3 hit-test handler.
+function selectNoteForAnnotation(note){
+    if (!note) return;
+    selectedNote = note;
+    selectedNoteId = note.n_id ?? null;
+    markerTargetNote = note;
+    markerTargetNoteId = selectedNoteId;
+}
+
 function findNote(x,y){
 
     for(let i=0;i<notePosition.length;i++){
@@ -18887,8 +18897,7 @@ function selectNote(e){
 
     if(index < 0) return;
 
-    selectedNote =
-        notePosition[index].note;
+    selectNoteForAnnotation(notePosition[index].note);
 
 	showNoteMenu(
         e.clientX,
@@ -18905,8 +18914,7 @@ function editNote(e){
 
     if(index < 0) return;
 
-    selectedNote =
-        notePosition[index].note;
+    selectNoteForAnnotation(notePosition[index].note);
 
     const n = notePosition[index];
 
@@ -18937,10 +18945,7 @@ if (!canvas.dataset.stage3EditHandler) {
             if (distance < 20 && distance < bestDistance) { best = i; bestDistance = distance; }
         }
         if (best < 0) return;
-        selectedNote = stage3NoteHitPositions[best].note;
-        selectedNoteId = selectedNote?.n_id ?? null;
-        markerTargetNote = selectedNote;
-        markerTargetNoteId = selectedNoteId;
+        selectNoteForAnnotation(stage3NoteHitPositions[best].note);
         showNoteMenu(e.clientX, e.clientY);
     });
 }
@@ -20014,7 +20019,8 @@ function showMarkerSubMenu(category){
 
 function setMarker(){
 
-    // Use the exact note reference captured when the marker menu was opened.
+    // All note-click paths now call selectNoteForAnnotation(), so the target
+    // is retained regardless of which canvas click handler opened the menu.
     // This reference survives the Shape -> Color -> Width submenu transitions,
     // even if another menu routine clears selectedNote in the meantime.
     const selectedId = markerTargetNoteId ?? selectedNoteId;
@@ -20133,10 +20139,7 @@ function deleteComment(){
 
 function onNoteTap(index, x, y){
 
-    selectedNote = scoreData[index];
-    selectedNoteId = selectedNote?.n_id ?? null;
-    markerTargetNote = selectedNote;
-    markerTargetNoteId = selectedNoteId;
+    selectNoteForAnnotation(scoreData[index]);
 
     resetNoteMenu();
 
