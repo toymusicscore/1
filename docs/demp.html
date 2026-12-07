@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp403
+demp416
 </title>
 <style>
 
@@ -20007,13 +20007,39 @@ function showMarkerSubMenu(category){
 
 function setMarker(){
 
-    // Resolve the selected note again by its stable MIDI note ID. This avoids
-    // applying the marker to a stale object reference after a redraw/menu step.
-    let targetNote = selectedNote || null;
-    if (!targetNote && selectedNoteId !== null && selectedNoteId !== undefined) {
-        targetNote = scoreData.find(note => String(note.n_id) === String(selectedNoteId)) || null;
+    // Capture the selection before changing the menu state.
+    const selectedId = selectedNoteId;
+    let targetNote = null;
+
+    // Always prefer the canonical object in scoreData, since Stage 3 redraws
+    // are generated from scoreData rather than from a detached render object.
+    if (selectedId !== null && selectedId !== undefined && Array.isArray(scoreData)) {
+        targetNote = scoreData.find(note => String(note.n_id) === String(selectedId)) || null;
     }
-    if (!targetNote) return;
+    if (!targetNote && selectedNote) {
+        targetNote = selectedNote;
+    }
+    if (!targetNote && Array.isArray(stage3NoteHitPositions)) {
+        targetNote = stage3NoteHitPositions.find(hit =>
+            hit.note && selectedId !== null && String(hit.note.n_id) === String(selectedId)
+        )?.note || null;
+    }
+
+    // Close the submenu immediately after the width choice. This also makes
+    // it clear that the Width button's click handler has actually run.
+    $("noteMenu").style.display = "none";
+    $("mainNoteMenu").style.display = "block";
+    $("textMenu").style.display = "none";
+    $("textMenu").innerHTML = "";
+
+    selectedNote = null;
+    selectedNoteId = null;
+
+    if (!targetNote) {
+        console.error("Stage 3 marker: selected note could not be resolved", selectedId);
+        alert("マーカーを設定する音符を特定できませんでした。音符を選択し直してください。");
+        return;
+    }
 
     targetNote.marker = {
         shape: currentMarker.shape,
@@ -20022,21 +20048,17 @@ function setMarker(){
     };
     markerVisible = true;
 
-    // Persist the annotation and redraw Stage 3 while the selected note is known.
-    saveStage3NoteAnnotations();
-    if (practiceSettings?.viewSelect === VIEW.STAGE3) {
-        showStaffScoreStage3();
-    } else {
-        lineScore(pauseTick);
+    try {
+        saveStage3NoteAnnotations();
+        if (practiceSettings?.viewSelect === VIEW.STAGE3) {
+            showStaffScoreStage3();
+        } else {
+            lineScore(pauseTick);
+        }
+    } catch (error) {
+        console.error("Stage 3 marker save/redraw failed:", error);
+        alert("マーカーは設定されましたが、画面の更新中に問題が発生しました。詳細は開発者コンソールをご確認ください。\n" + (error?.message || error));
     }
-
-    $("noteMenu").style.display = "none";
-    $("mainNoteMenu").style.display = "block";
-    $("textMenu").style.display = "none";
-    $("textMenu").innerHTML = "";
-
-    selectedNote = null;
-    selectedNoteId = null;
 }
 
 function hideMarker(){
