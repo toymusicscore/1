@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp420
+demp421
 </title>
 <style>
 
@@ -18949,12 +18949,21 @@ if (!canvas.dataset.stage3EditHandler) {
         const y = (e.clientY - rect.top) * sy;
         let best = -1, bestDistance = Infinity;
         let nearestIndex = -1, nearestDistance = Infinity;
+        let nearestX = null, nearestY = null;
+        let minNoteX = Infinity, maxNoteX = -Infinity;
+        let minNoteY = Infinity, maxNoteY = -Infinity;
         for (let i = 0; i < stage3NoteHitPositions.length; i++) {
             const hit = stage3NoteHitPositions[i];
+            minNoteX = Math.min(minNoteX, hit.x);
+            maxNoteX = Math.max(maxNoteX, hit.x);
+            minNoteY = Math.min(minNoteY, hit.y);
+            maxNoteY = Math.max(maxNoteY, hit.y);
             const distance = Math.hypot(x - hit.x, y - hit.y);
             if (distance < nearestDistance) {
                 nearestIndex = i;
                 nearestDistance = distance;
+                nearestX = hit.x;
+                nearestY = hit.y;
             }
             if (distance < 20 && distance < bestDistance) {
                 best = i;
@@ -18965,6 +18974,9 @@ if (!canvas.dataset.stage3EditHandler) {
         markerDebugTrace.push("canvas実寸=" + canvas.width + "x" + canvas.height + ", 表示寸法=" + rect.width.toFixed(1) + "x" + rect.height.toFixed(1));
         markerDebugTrace.push("登録済み音符数=" + stage3NoteHitPositions.length);
         markerDebugTrace.push("最も近い音符=" + nearestIndex + ", 距離=" + (nearestIndex < 0 ? "なし" : nearestDistance.toFixed(1)));
+        markerDebugTrace.push("最も近い音符の登録座標=" + (nearestIndex < 0 ? "なし" : nearestX.toFixed(1) + "," + nearestY.toFixed(1)));
+        markerDebugTrace.push("登録音符の座標範囲=X " + (nearestIndex < 0 ? "なし" : minNoteX.toFixed(1) + "～" + maxNoteX.toFixed(1)) + ", Y " + (nearestIndex < 0 ? "なし" : minNoteY.toFixed(1) + "～" + maxNoteY.toFixed(1)));
+        markerDebugTrace.push("クリック生座標(clientX,clientY)=" + e.clientX.toFixed(1) + "," + e.clientY.toFixed(1) + ", canvas左上=" + rect.left.toFixed(1) + "," + rect.top.toFixed(1));
         if (best < 0) {
             markerDebugTrace.push("判定結果: 20px以内に音符なし");
             return;
