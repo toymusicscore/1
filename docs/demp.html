@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp418
+demp419
 </title>
 <style>
 
@@ -18863,7 +18863,11 @@ function showSelectedView() {
 
 // Keep every note-selection entry point in sync. The marker menu can be opened
 // by either the legacy canvas handler or the Stage 3 hit-test handler.
+let markerDebugTrace = [];
+
 function selectNoteForAnnotation(note){
+    markerDebugTrace = [];
+    markerDebugTrace.push("音符選択関数: " + (note ? "呼び出された" : "note=null"));
     if (!note) return;
     selectedNote = note;
     selectedNoteId = note.n_id ?? null;
@@ -19966,6 +19970,13 @@ let currentMarker = {
 
 function showMarkerSubMenu(category){
 
+    markerDebugTrace.push(
+        category + "メニュー表示: selectedNote=" + (!!selectedNote) +
+        ", markerTargetNote=" + (!!markerTargetNote) +
+        ", selectedNoteId=" + String(selectedNoteId) +
+        ", markerTargetNoteId=" + String(markerTargetNoteId)
+    );
+
     $("mainNoteMenu").style.display = "none";
 
     const menu = $("textMenu");
@@ -20005,6 +20016,14 @@ function showMarkerSubMenu(category){
 
                 case "Width":
                     currentMarker.width = Number(item);
+                    markerDebugTrace.push(
+                        "Width選択直前: selectedNote=" + (!!selectedNote) +
+                        ", markerTargetNote=" + (!!markerTargetNote) +
+                        ", selectedNoteId=" + String(selectedNoteId) +
+                        ", markerTargetNoteId=" + String(markerTargetNoteId) +
+                        ", scoreData=" + (Array.isArray(scoreData) ? scoreData.length + "件" : typeof scoreData)
+                    );
+                    alert("マーカー診断情報\n" + markerDebugTrace.join("\n"));
                     setMarker();
                     break;
             }
