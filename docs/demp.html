@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp416
+demp417
 </title>
 <style>
 
@@ -18939,6 +18939,8 @@ if (!canvas.dataset.stage3EditHandler) {
         if (best < 0) return;
         selectedNote = stage3NoteHitPositions[best].note;
         selectedNoteId = selectedNote?.n_id ?? null;
+        markerTargetNote = selectedNote;
+        markerTargetNoteId = selectedNoteId;
         showNoteMenu(e.clientX, e.clientY);
     });
 }
@@ -19050,6 +19052,11 @@ document.addEventListener("keydown", function(e){
 
 let selectedNote = null;
 let selectedNoteId = null;
+// Keep a dedicated reference to the note selected when the marker menu opens.
+// Other menu actions may clear selectedNote, but marker selection must survive
+// the Shape -> Color -> Width navigation.
+let markerTargetNote = null;
+let markerTargetNoteId = null;
 
 function updateNote(){
 
@@ -20007,36 +20014,30 @@ function showMarkerSubMenu(category){
 
 function setMarker(){
 
-    // Capture the selection before changing the menu state.
-    const selectedId = selectedNoteId;
-    let targetNote = null;
+    // Use the exact note reference captured when the marker menu was opened.
+    // This reference survives the Shape -> Color -> Width submenu transitions,
+    // even if another menu routine clears selectedNote in the meantime.
+    const selectedId = markerTargetNoteId ?? selectedNoteId;
+    let targetNote = markerTargetNote || selectedNote || null;
 
-    // Always prefer the canonical object in scoreData, since Stage 3 redraws
-    // are generated from scoreData rather than from a detached render object.
-    if (selectedId !== null && selectedId !== undefined && Array.isArray(scoreData)) {
+    // If the reference is unavailable, resolve by the stable note ID.
+    if (!targetNote && selectedId !== null && selectedId !== undefined && Array.isArray(scoreData)) {
         targetNote = scoreData.find(note => String(note.n_id) === String(selectedId)) || null;
     }
-    if (!targetNote && selectedNote) {
-        targetNote = selectedNote;
-    }
-    if (!targetNote && Array.isArray(stage3NoteHitPositions)) {
-        targetNote = stage3NoteHitPositions.find(hit =>
-            hit.note && selectedId !== null && String(hit.note.n_id) === String(selectedId)
-        )?.note || null;
-    }
 
-    // Close the submenu immediately after the width choice. This also makes
-    // it clear that the Width button's click handler has actually run.
+    // Close the submenu immediately after the width choice.
     $("noteMenu").style.display = "none";
     $("mainNoteMenu").style.display = "block";
     $("textMenu").style.display = "none";
     $("textMenu").innerHTML = "";
 
-    selectedNote = null;
-    selectedNoteId = null;
-
     if (!targetNote) {
-        console.error("Stage 3 marker: selected note could not be resolved", selectedId);
+        console.error("Stage 3 marker: selected note could not be resolved", {
+            selectedId,
+            selectedNote,
+            markerTargetNote,
+            scoreDataIsArray: Array.isArray(scoreData)
+        });
         alert("マーカーを設定する音符を特定できませんでした。音符を選択し直してください。");
         return;
     }
@@ -20047,6 +20048,12 @@ function setMarker(){
         width: Number(currentMarker.width) || 2
     };
     markerVisible = true;
+
+    // Clear transient selection only after the marker is assigned.
+    selectedNote = null;
+    selectedNoteId = null;
+    markerTargetNote = null;
+    markerTargetNoteId = null;
 
     try {
         saveStage3NoteAnnotations();
@@ -20128,6 +20135,8 @@ function onNoteTap(index, x, y){
 
     selectedNote = scoreData[index];
     selectedNoteId = selectedNote?.n_id ?? null;
+    markerTargetNote = selectedNote;
+    markerTargetNoteId = selectedNoteId;
 
     resetNoteMenu();
 
