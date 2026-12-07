@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp419
+demp420
 </title>
 <style>
 
@@ -18866,7 +18866,6 @@ function showSelectedView() {
 let markerDebugTrace = [];
 
 function selectNoteForAnnotation(note){
-    markerDebugTrace = [];
     markerDebugTrace.push("音符選択関数: " + (note ? "呼び出された" : "note=null"));
     if (!note) return;
     selectedNote = note;
@@ -18936,19 +18935,41 @@ function editNote(e){
 if (!canvas.dataset.stage3EditHandler) {
     canvas.dataset.stage3EditHandler = "1";
     canvas.addEventListener("click", function(e) {
-        if (practiceSettings?.viewSelect !== VIEW.STAGE3) return;
+        markerDebugTrace = [];
+        markerDebugTrace.push("Stage3クリックイベント: 発生");
+        markerDebugTrace.push("表示モード=" + String(practiceSettings?.viewSelect) + ", Stage3=" + String(VIEW.STAGE3));
+        if (practiceSettings?.viewSelect !== VIEW.STAGE3) {
+            markerDebugTrace.push("Stage3以外のため終了");
+            return;
+        }
         const rect = canvas.getBoundingClientRect();
         const sx = canvas.width / Math.max(1, rect.width);
         const sy = canvas.height / Math.max(1, rect.height);
         const x = (e.clientX - rect.left) * sx;
         const y = (e.clientY - rect.top) * sy;
         let best = -1, bestDistance = Infinity;
+        let nearestIndex = -1, nearestDistance = Infinity;
         for (let i = 0; i < stage3NoteHitPositions.length; i++) {
             const hit = stage3NoteHitPositions[i];
             const distance = Math.hypot(x - hit.x, y - hit.y);
-            if (distance < 20 && distance < bestDistance) { best = i; bestDistance = distance; }
+            if (distance < nearestDistance) {
+                nearestIndex = i;
+                nearestDistance = distance;
+            }
+            if (distance < 20 && distance < bestDistance) {
+                best = i;
+                bestDistance = distance;
+            }
         }
-        if (best < 0) return;
+        markerDebugTrace.push("クリック座標=" + x.toFixed(1) + "," + y.toFixed(1));
+        markerDebugTrace.push("canvas実寸=" + canvas.width + "x" + canvas.height + ", 表示寸法=" + rect.width.toFixed(1) + "x" + rect.height.toFixed(1));
+        markerDebugTrace.push("登録済み音符数=" + stage3NoteHitPositions.length);
+        markerDebugTrace.push("最も近い音符=" + nearestIndex + ", 距離=" + (nearestIndex < 0 ? "なし" : nearestDistance.toFixed(1)));
+        if (best < 0) {
+            markerDebugTrace.push("判定結果: 20px以内に音符なし");
+            return;
+        }
+        markerDebugTrace.push("判定結果: 音符を検出 index=" + best);
         selectNoteForAnnotation(stage3NoteHitPositions[best].note);
         showNoteMenu(e.clientX, e.clientY);
     });
