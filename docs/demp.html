@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp422
+demp423
 </title>
 <style>
 
@@ -18253,7 +18253,9 @@ function showStaffScoreStage3() {
                 ctx.textAlign = "center";
                 ctx.textBaseline = "bottom";
                 ctx.fillStyle = "#7b1fa2";
-                ctx.fillText(String(note.symbol), x, y - 25);
+                const symbolX = x + (Number.isFinite(Number(note.symbolOffsetX)) ? Number(note.symbolOffsetX) : 0);
+                const symbolY = y + (Number.isFinite(Number(note.symbolOffsetY)) ? Number(note.symbolOffsetY) : -25);
+                ctx.fillText(String(note.symbol), symbolX, symbolY);
                 ctx.restore();
             }
             if (note.comment && commentVisible) {
@@ -18262,8 +18264,10 @@ function showStaffScoreStage3() {
                 ctx.textAlign = "left";
                 ctx.textBaseline = "top";
                 ctx.fillStyle = "#333";
-                const commentX = note.commentPosition === "Right" ? x + 14 : x - 14;
-                ctx.fillText(String(note.comment), commentX, y + 12, 150);
+                const defaultCommentX = note.commentPosition === "Right" ? 14 : -14;
+                const commentX = x + (Number.isFinite(Number(note.commentOffsetX)) ? Number(note.commentOffsetX) : defaultCommentX);
+                const commentY = y + (Number.isFinite(Number(note.commentOffsetY)) ? Number(note.commentOffsetY) : 12);
+                ctx.fillText(String(note.comment), commentX, commentY, 150);
                 ctx.restore();
             }
         }
@@ -18987,6 +18991,109 @@ if (!canvas.dataset.stage3EditHandler) {
     });
 }
 
+// Stage 3: allow comments and symbols to be repositioned by dragging them.
+// Offsets are stored on the note in canvas drawing-buffer coordinates, so they
+// remain stable when the canvas is resized or the score is redrawn.
+if (!canvas.dataset.stage3AnnotationDragHandler) {
+    canvas.dataset.stage3AnnotationDragHandler = "1";
+    let stage3AnnotationDrag = null;
+    let stage3SuppressNextClick = false;
+
+    const stage3CanvasPoint = (event) => {
+        const rect = canvas.getBoundingClientRect();
+        return {
+            x: (event.clientX - rect.left) * canvas.width / Math.max(1, rect.width),
+            y: (event.clientY - rect.top) * canvas.height / Math.max(1, rect.height)
+        };
+    };
+
+    const stage3AnnotationRect = (hit, type) => {
+        const note = hit.note;
+        if (type === "symbol") {
+            const ox = Number.isFinite(Number(note.symbolOffsetX)) ? Number(note.symbolOffsetX) : 0;
+            const oy = Number.isFinite(Number(note.symbolOffsetY)) ? Number(note.symbolOffsetY) : -25;
+            const cx = hit.x + ox;
+            const cy = hit.y + oy;
+            return { left: cx - 24, right: cx + 24, top: cy - 19, bottom: cy + 5 };
+        }
+        const defaultX = note.commentPosition === "Right" ? 14 : -14;
+        const ox = Number.isFinite(Number(note.commentOffsetX)) ? Number(note.commentOffsetX) : defaultX;
+        const oy = Number.isFinite(Number(note.commentOffsetY)) ? Number(note.commentOffsetY) : 12;
+        const left = hit.x + ox;
+        const top = hit.y + oy;
+        const text = String(note.comment || "");
+        const width = Math.min(150, Math.max(24, text.length * 7 + 8));
+        const lines = Math.max(1, Math.ceil(text.length * 7 / 150));
+        return { left: left - 4, right: left + width, top: top - 4, bottom: top + lines * 14 + 4 };
+    };
+
+    canvas.addEventListener("pointerdown", function(event) {
+        if (practiceSettings?.viewSelect !== VIEW.STAGE3) return;
+        const point = stage3CanvasPoint(event);
+        // Prefer the visible annotation under the pointer, not the notehead.
+        for (let i = stage3NoteHitPositions.length - 1; i >= 0; i--) {
+            const hit = stage3NoteHitPositions[i];
+            const note = hit.note;
+            for (const type of ["comment", "symbol"]) {
+                if ((type === "comment" && (!note.comment || !commentVisible)) ||
+                    (type === "symbol" && (!note.symbol || !symbolVisible))) continue;
+                const rect = stage3AnnotationRect(hit, type);
+                if (point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom) {
+                    stage3AnnotationDrag = { note, type, startX: point.x, startY: point.y, moved: false };
+                    canvas.setPointerCapture?.(event.pointerId);
+                    event.preventDefault();
+                    return;
+                }
+            }
+        }
+    });
+
+    canvas.addEventListener("pointermove", function(event) {
+        if (!stage3AnnotationDrag) return;
+        const point = stage3CanvasPoint(event);
+        const dx = point.x - stage3AnnotationDrag.startX;
+        const dy = point.y - stage3AnnotationDrag.startY;
+        if (Math.abs(dx) + Math.abs(dy) < 2) return;
+        stage3AnnotationDrag.moved = true;
+        const note = stage3AnnotationDrag.note;
+        const type = stage3AnnotationDrag.type;
+        if (type === "comment") {
+            const baseX = Number.isFinite(Number(note.commentOffsetX)) ? Number(note.commentOffsetX) : (note.commentPosition === "Right" ? 14 : -14);
+            const baseY = Number.isFinite(Number(note.commentOffsetY)) ? Number(note.commentOffsetY) : 12;
+            note.commentOffsetX = baseX + dx;
+            note.commentOffsetY = baseY + dy;
+        } else {
+            const baseX = Number.isFinite(Number(note.symbolOffsetX)) ? Number(note.symbolOffsetX) : 0;
+            const baseY = Number.isFinite(Number(note.symbolOffsetY)) ? Number(note.symbolOffsetY) : -25;
+            note.symbolOffsetX = baseX + dx;
+            note.symbolOffsetY = baseY + dy;
+        }
+        stage3AnnotationDrag.startX = point.x;
+        stage3AnnotationDrag.startY = point.y;
+        showStaffScoreStage3();
+        event.preventDefault();
+    });
+
+    const finishStage3AnnotationDrag = () => {
+        if (!stage3AnnotationDrag) return;
+        const drag = stage3AnnotationDrag;
+        stage3AnnotationDrag = null;
+        if (drag.moved) {
+            stage3SuppressNextClick = true;
+            try { saveStage3NoteAnnotations(); } catch (error) { console.error("Stage 3 annotation position save failed:", error); }
+        }
+    };
+    canvas.addEventListener("pointerup", finishStage3AnnotationDrag);
+    canvas.addEventListener("pointercancel", finishStage3AnnotationDrag);
+    canvas.addEventListener("click", function(event) {
+        if (stage3SuppressNextClick) {
+            stage3SuppressNextClick = false;
+            event.stopImmediatePropagation();
+            event.preventDefault();
+        }
+    }, true);
+}
+
 function showNoteMenu(x, y){
 
     const menu = $("noteMenu");
@@ -19041,7 +19148,7 @@ function saveStage3NoteAnnotations() {
     for (const note of scoreData) {
         if (note.n_id == null) continue;
         const data = {};
-        for (const key of ["finger", "marker", "symbol", "comment", "commentPosition"]) {
+        for (const key of ["finger", "marker", "symbol", "comment", "commentPosition", "commentOffsetX", "commentOffsetY", "symbolOffsetX", "symbolOffsetY"]) {
             if (note[key] !== undefined && note[key] !== null && note[key] !== "") data[key] = note[key];
         }
         if (Object.keys(data).length) song[String(note.n_id)] = data;
@@ -19059,7 +19166,7 @@ function loadStage3NoteAnnotations() {
     for (const note of scoreData) {
         const data = song[String(note.n_id)];
         if (!data) continue;
-        for (const key of ["finger", "marker", "symbol", "comment", "commentPosition"]) {
+        for (const key of ["finger", "marker", "symbol", "comment", "commentPosition", "commentOffsetX", "commentOffsetY", "symbolOffsetX", "symbolOffsetY"]) {
             if (Object.prototype.hasOwnProperty.call(data, key)) note[key] = data[key];
         }
     }
