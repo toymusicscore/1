@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp413
+demp414
 </title>
 <style>
 
@@ -18929,6 +18929,7 @@ if (!canvas.dataset.stage3EditHandler) {
         }
         if (best < 0) return;
         selectedNote = stage3NoteHitPositions[best].note;
+        selectedNoteId = selectedNote?.n_id ?? null;
         showNoteMenu(e.clientX, e.clientY);
     });
 }
@@ -19027,6 +19028,7 @@ function hideNoteMenu(){
     $("textMenu").innerHTML = "";
 
     selectedNote = null;
+    selectedNoteId = null;
 }
 
 // Register one Escape handler, rather than adding another handler each
@@ -19038,6 +19040,7 @@ document.addEventListener("keydown", function(e){
 });
 
 let selectedNote = null;
+let selectedNoteId = null;
 
 function updateNote(){
 
@@ -19046,6 +19049,7 @@ function updateNote(){
     $("noteMenu").style.display = "none";
 
     selectedNote = null;
+    selectedNoteId = null;
 }
 
 function setFinger(finger){
@@ -19941,7 +19945,7 @@ let currentMarker = {
 
 function showMarkerSubMenu(category){
 
-	$("mainNoteMenu").style.display = "none";
+    $("mainNoteMenu").style.display = "none";
 
     const menu = $("textMenu");
     menu.innerHTML = "";
@@ -19950,6 +19954,7 @@ function showMarkerSubMenu(category){
     markerMenuData[category].forEach(item => {
 
         const btn = document.createElement("button");
+        btn.type = "button";
         btn.textContent = item;
 
         btn.onclick = function(){
@@ -19961,19 +19966,26 @@ function showMarkerSubMenu(category){
                     showMarkerSubMenu("Color");
                     break;
 
-                case "Color":
-                    currentMarker.color = item;
+                case "Color": {
+                    const markerColors = {
+                        Red: "#ff0000",
+                        Orange: "#ffa500",
+                        Green: "#008000",
+                        Cyan: "#00bcd4",
+                        Blue: "#0000ff",
+                        Purple: "#800080",
+                        Magenta: "#ff00ff",
+                        Maroon: "#800000"
+                    };
+                    currentMarker.color = markerColors[item] || "#ff0000";
                     showMarkerSubMenu("Width");
                     break;
-
-                case "Width": {
-                    currentMarker.width = Number(item);
-                    const targetNote = selectedNote;
-                    if (!targetNote) return;
-                    targetNote.marker = structuredClone(currentMarker);
-                    setMarker(targetNote);
-                    break;
                 }
+
+                case "Width":
+                    currentMarker.width = Number(item);
+                    setMarker();
+                    break;
             }
 
         };
@@ -19984,16 +19996,31 @@ function showMarkerSubMenu(category){
     refreshNoteSubmenuLayout();
 }
 
+function setMarker(){
 
-function setMarker(targetNote = selectedNote){
+    // Resolve the selected note again by its stable MIDI note ID. This avoids
+    // applying the marker to a stale object reference after a redraw/menu step.
+    let targetNote = null;
+    if (selectedNoteId !== null && selectedNoteId !== undefined) {
+        targetNote = scoreData.find(note => String(note.n_id) === String(selectedNoteId)) || null;
+    }
+    if (!targetNote) targetNote = selectedNote;
+    if (!targetNote) return;
 
-    if(!targetNote) return;
-
-    targetNote.marker = structuredClone(currentMarker);
+    targetNote.marker = {
+        shape: currentMarker.shape,
+        color: currentMarker.color,
+        width: Number(currentMarker.width) || 2
+    };
     markerVisible = true;
 
-    // Save and redraw while the target note reference is still available.
-    redrawNoteEditorView();
+    // Persist the annotation and redraw Stage 3 while the selected note is known.
+    saveStage3NoteAnnotations();
+    if (practiceSettings?.viewSelect === VIEW.STAGE3) {
+        showStaffScoreStage3();
+    } else {
+        lineScore(pauseTick);
+    }
 
     $("noteMenu").style.display = "none";
     $("mainNoteMenu").style.display = "block";
@@ -20001,6 +20028,7 @@ function setMarker(targetNote = selectedNote){
     $("textMenu").innerHTML = "";
 
     selectedNote = null;
+    selectedNoteId = null;
 }
 
 function hideMarker(){
@@ -20069,6 +20097,7 @@ function deleteComment(){
 function onNoteTap(index, x, y){
 
     selectedNote = scoreData[index];
+    selectedNoteId = selectedNote?.n_id ?? null;
 
     resetNoteMenu();
 
