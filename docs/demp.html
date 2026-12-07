@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp426
+demp427
 </title>
 <style>
 
@@ -18711,7 +18711,14 @@ function stage4Animate(timestamp) {
 }
 
 function stage4Pause() {
+    // Stop both the Stage 4 scrolling cursor and the shared playback loop.
+    // The two animations use separate requestAnimationFrame loops.
     stage4StopAnimation();
+    stopPlayback();
+    if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+    }
 }
 
 function stage4Reset() {
