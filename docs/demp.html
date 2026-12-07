@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp425
+demp426
 </title>
 <style>
 
@@ -18552,8 +18552,8 @@ function stage4DrawFrame() {
     const contentWidth = STAGE4_CONTENT_WIDTH;
     const progress = Math.max(0, Math.min(contentWidth, stage4Progress));
     const playedWidth = Math.min(progress, contentWidth * 0.25);
-    const blankWidth = Math.min(Math.max(0, progress - contentWidth * 0.25), contentWidth * 0.25);
-    const futureWidth = Math.max(0, progress - contentWidth * 0.5);
+    const blankWidth = Math.min(Math.max(0, progress - contentWidth * 0.25), contentWidth * 0.10);
+    const futureWidth = Math.max(0, progress - contentWidth * 0.35);
     const prePlayWidth = Math.max(0, contentWidth - progress);
 
     // The score position immediately under the playhead in the continuous strip.
@@ -18599,7 +18599,7 @@ function stage4DrawFrame() {
     drawSource(playheadSourceX + prePlayWidth, futureWidth,
         panelX, futureWidth);
 
-    // The blank divider is intentionally left white between future and played.
+    // The blank divider is intentionally left white between future and played (maximum 10%).
     // Fixed boundary between the header and the moving score panel.
     ctx.strokeStyle = '#222';
     ctx.lineWidth = 1;
