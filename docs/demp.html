@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp424
+demp425
 </title>
 <style>
 
@@ -18518,24 +18518,25 @@ const VIEW = {
 
 
 // -----------------------------------------------------------------------------
-// Stage 4 prototype: fixed staff with a moving playhead.
-// The playhead travels left-to-right. At the right edge it jumps back to the
-// beginning of the next measure; the fixed key-signature area stays visible,
-// while the score area is advanced to show the continuation of the score.
+// Stage 4: fixed staff header and a moving playhead with four score regions.
+// From left to right: future score, blank divider, already-played score,
+// playhead, and not-yet-played score. The region widths follow the agreed
+// 0-100% model and the score advances continuously from the source strip.
 // -----------------------------------------------------------------------------
 let stage4Layout = null;
 let stage4Strip = null;
 let stage4AnimationId = null;
 let stage4LastFrame = 0;
 let stage4SourceOffset = 0;
+let stage4Progress = 0;
 let stage4CursorX = 165;
 let stage4Running = false;
 const STAGE4_SYSTEM_HEIGHT = 270;
 const STAGE4_CROP_TOP = 70;
 const STAGE4_CROP_HEIGHT = STAGE4_SYSTEM_HEIGHT;
 let STAGE4_VIEW_WIDTH = 900;
-let STAGE4_HEADER_WIDTH = 165; // updated to the first barline after the key signature
-let STAGE4_RIGHT_EDGE = 875;  // updated to the final barline of the displayed system
+let STAGE4_HEADER_WIDTH = 165;
+let STAGE4_RIGHT_EDGE = 875;
 let STAGE4_CONTENT_WIDTH = 710;
 
 function stage4StopAnimation() {
@@ -18546,54 +18547,78 @@ function stage4StopAnimation() {
 
 function stage4DrawFrame() {
     if (!stage4Strip) return;
+
+    const headerWidth = Math.min(STAGE4_HEADER_WIDTH, stage4Strip.width);
+    const contentWidth = STAGE4_CONTENT_WIDTH;
+    const progress = Math.max(0, Math.min(contentWidth, stage4Progress));
+    const playedWidth = Math.min(progress, contentWidth * 0.25);
+    const blankWidth = Math.min(Math.max(0, progress - contentWidth * 0.25), contentWidth * 0.25);
+    const futureWidth = Math.max(0, progress - contentWidth * 0.5);
+    const prePlayWidth = Math.max(0, contentWidth - progress);
+
+    // The score position immediately under the playhead in the continuous strip.
+    const playheadSourceX = STAGE4_HEADER_WIDTH + stage4SourceOffset + progress;
+
     canvas.width = STAGE4_VIEW_WIDTH;
     canvas.height = STAGE4_CROP_HEIGHT + 35;
-    // Resize only the Stage 4 canvas. Do not change mainPage or shared
-    // canvas styles globally, because the other views use the same canvas.
     canvas.style.width = `min(${STAGE4_VIEW_WIDTH}px, 100%)`;
     canvas.style.maxWidth = '100%';
     canvas.style.height = 'auto';
     canvas.style.display = 'block';
     canvas.style.boxSizing = 'border-box';
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = "#fff";
+    ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Fixed left panel: clefs, key signature, time signature, and the
-    // first barline. The playhead never enters this panel.
-    const headerWidth = Math.min(STAGE4_HEADER_WIDTH, stage4Strip.width);
+    // Fixed clef/key/time-signature panel.
     ctx.drawImage(stage4Strip,
         0, 0, headerWidth, STAGE4_CROP_HEIGHT,
         0, 0, headerWidth, STAGE4_CROP_HEIGHT);
 
-    // The score panel is a continuous strip made by joining the measure
-    // contents of successive Stage 3 systems. Only this panel advances.
-    const sourceX = STAGE4_HEADER_WIDTH + stage4SourceOffset;
-    const available = Math.max(0, stage4Strip.width - sourceX);
-    const drawWidth = Math.min(STAGE4_VIEW_WIDTH - STAGE4_HEADER_WIDTH, available);
-    if (drawWidth > 0) {
+    const panelX = STAGE4_HEADER_WIDTH;
+    const scoreRight = panelX + contentWidth;
+    const drawSource = (sx, sw, dx, dw) => {
+        if (sw <= 0 || dw <= 0 || sx >= stage4Strip.width) return;
+        const clippedWidth = Math.min(sw, stage4Strip.width - sx);
+        if (clippedWidth <= 0) return;
+        // Keep the source-to-destination scale at 1:1; clip only at song end.
         ctx.drawImage(stage4Strip,
-            sourceX, 0, drawWidth, STAGE4_CROP_HEIGHT,
-            STAGE4_HEADER_WIDTH, 0, drawWidth, STAGE4_CROP_HEIGHT);
-    }
+            sx, 0, clippedWidth, STAGE4_CROP_HEIGHT,
+            dx, 0, clippedWidth, STAGE4_CROP_HEIGHT);
+    };
 
-    // Keep the barline at the boundary between the fixed header and
-    // the moving score area visible at all times.
-    ctx.strokeStyle = "#222";
+    // Right of the playhead: the score that has not yet been played.
+    drawSource(playheadSourceX, prePlayWidth, panelX + progress, prePlayWidth);
+
+    // Immediately left of the playhead: up to 25% of already-played score.
+    drawSource(playheadSourceX - playedWidth, playedWidth,
+        panelX + progress - playedWidth, playedWidth);
+
+    // Left of the blank divider: the score that will be brought forward later.
+    // It is sourced from beyond the not-yet-played region.
+    drawSource(playheadSourceX + prePlayWidth, futureWidth,
+        panelX, futureWidth);
+
+    // The blank divider is intentionally left white between future and played.
+    // Fixed boundary between the header and the moving score panel.
+    ctx.strokeStyle = '#222';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(STAGE4_HEADER_WIDTH, 0);
-    ctx.lineTo(STAGE4_HEADER_WIDTH, STAGE4_CROP_HEIGHT - 1);
+    ctx.moveTo(panelX, 0);
+    ctx.lineTo(panelX, STAGE4_CROP_HEIGHT - 1);
     ctx.stroke();
 
+    stage4CursorX = panelX + progress;
+    STAGE4_RIGHT_EDGE = scoreRight;
+
     // Moving playhead, restricted to the score area.
-    ctx.strokeStyle = "#d22";
+    ctx.strokeStyle = '#d22';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(stage4CursorX, 8);
     ctx.lineTo(stage4CursorX, STAGE4_CROP_HEIGHT + 5);
     ctx.stroke();
-    ctx.fillStyle = "#d22";
+    ctx.fillStyle = '#d22';
     ctx.beginPath();
     ctx.moveTo(stage4CursorX - 5, 8);
     ctx.lineTo(stage4CursorX + 5, 8);
@@ -18604,15 +18629,15 @@ function stage4DrawFrame() {
 
 function showStaffScoreStage4() {
     stage4StopAnimation();
-    $("stage4Controls").style.display = "block";
+    $('stage4Controls').style.display = 'block';
 
-    // Render the complete Stage 3 score, then split every system into
-    // (1) a fixed clef/key/time-signature panel and (2) its measure area.
+    // Render Stage 3 first so all notation, key labels, note labels,
+    // fingering, comments, markers, and symbols are carried into Stage 4.
     showStaffScoreStage3();
-    const source = document.createElement("canvas");
+    const source = document.createElement('canvas');
     source.width = canvas.width;
     source.height = canvas.height;
-    source.getContext("2d").drawImage(canvas, 0, 0);
+    source.getContext('2d').drawImage(canvas, 0, 0);
 
     const systems = Math.max(1, Math.floor((source.height - 160) / STAGE4_SYSTEM_HEIGHT));
     const layout = stage4Layout || {};
@@ -18620,23 +18645,18 @@ function showStaffScoreStage4() {
     const measureWidth = Math.max(80, Number(layout.measureWidth) || 220);
     const measuresInSystem = Math.max(1, Number(layout.measuresPerSystem) || 2);
     const contentWidth = Math.min(source.width - headerWidth, measureWidth * measuresInSystem);
-    // Size the Stage 4 canvas to the complete music area instead of clipping it
-    // to a fixed 900px internal width. CSS scales this Stage 4 canvas only when
-    // the browser viewport is narrower; the other views keep their own sizing.
-    STAGE4_VIEW_WIDTH = headerWidth + contentWidth;
-    const rightEdge = headerWidth + contentWidth;
 
     STAGE4_HEADER_WIDTH = headerWidth;
     STAGE4_CONTENT_WIDTH = contentWidth;
-    STAGE4_RIGHT_EDGE = Math.max(STAGE4_HEADER_WIDTH + 1, rightEdge - 8);
+    STAGE4_VIEW_WIDTH = headerWidth + contentWidth;
+    STAGE4_RIGHT_EDGE = headerWidth + contentWidth;
 
-    // The strip starts with one permanent header, followed by the note area
-    // of each system in chronological order. Headers of later systems are
-    // deliberately omitted so they do not interrupt the scrolling music.
-    const strip = document.createElement("canvas");
+    // Join the music areas of all systems into one chronological strip.
+    // The first system's clef/key/time-signature panel remains fixed.
+    const strip = document.createElement('canvas');
     strip.width = headerWidth + contentWidth * systems;
     strip.height = STAGE4_CROP_HEIGHT;
-    const stripCtx = strip.getContext("2d");
+    const stripCtx = strip.getContext('2d');
     stripCtx.drawImage(source,
         0, STAGE4_CROP_TOP, headerWidth, STAGE4_CROP_HEIGHT,
         0, 0, headerWidth, STAGE4_CROP_HEIGHT);
@@ -18650,6 +18670,7 @@ function showStaffScoreStage4() {
 
     stage4Strip = strip;
     stage4SourceOffset = 0;
+    stage4Progress = 0;
     stage4CursorX = STAGE4_HEADER_WIDTH;
     stage4DrawFrame();
 }
@@ -18666,20 +18687,21 @@ function stage4Animate(timestamp) {
     if (!stage4Running) return;
     if (stage4LastFrame) {
         const elapsed = Math.min(0.05, (timestamp - stage4LastFrame) / 1000);
-        const speed = Math.max(20, Math.min(300, Number($("stage4Speed").value) || 90));
-        stage4CursorX += speed * elapsed;
-        if (stage4CursorX >= STAGE4_RIGHT_EDGE) {
-            // The playhead has crossed the complete visible measure region.
-            // Return it to the first barline and bring the next score section
-            // into the left side of the music panel. The key-signature panel
-            // remains untouched.
-            if (stage4SourceOffset + STAGE4_CONTENT_WIDTH * 2 > stage4Strip.width - STAGE4_HEADER_WIDTH + 0.5) {
-                // No further system remains: stop at the final barline.
-                stage4CursorX = STAGE4_RIGHT_EDGE;
-                stage4Pause();
+        const speed = Math.max(20, Math.min(300, Number($('stage4Speed').value) || 90));
+        stage4Progress += speed * elapsed;
+
+        if (stage4Progress >= STAGE4_CONTENT_WIDTH) {
+            stage4Progress = STAGE4_CONTENT_WIDTH;
+            stage4DrawFrame();
+            const nextSourceOffset = stage4SourceOffset + STAGE4_CONTENT_WIDTH;
+            const remaining = stage4Strip.width - STAGE4_HEADER_WIDTH - nextSourceOffset;
+            if (remaining > 0.5) {
+                stage4SourceOffset = nextSourceOffset;
+                stage4Progress = 0;
             } else {
-                stage4SourceOffset += STAGE4_CONTENT_WIDTH;
-                stage4CursorX = STAGE4_HEADER_WIDTH;
+                stage4Pause();
+                stage4LastFrame = timestamp;
+                return;
             }
         }
         stage4DrawFrame();
@@ -18695,6 +18717,7 @@ function stage4Pause() {
 function stage4Reset() {
     stage4StopAnimation();
     stage4SourceOffset = 0;
+    stage4Progress = 0;
     stage4CursorX = STAGE4_HEADER_WIDTH;
     stage4DrawFrame();
 }
@@ -18776,10 +18799,8 @@ function showSelectedView() {
 
 // Keep every note-selection entry point in sync. The marker menu can be opened
 // by either the legacy canvas handler or the Stage 3 hit-test handler.
-let markerDebugTrace = [];
 
 function selectNoteForAnnotation(note){
-    markerDebugTrace.push("音符選択関数: " + (note ? "呼び出された" : "note=null"));
     if (!note) return;
     selectedNote = note;
     selectedNoteId = note.n_id ?? null;
@@ -18848,11 +18869,7 @@ function editNote(e){
 if (!canvas.dataset.stage3EditHandler) {
     canvas.dataset.stage3EditHandler = "1";
     canvas.addEventListener("click", function(e) {
-        markerDebugTrace = [];
-        markerDebugTrace.push("Stage3クリックイベント: 発生");
-        markerDebugTrace.push("表示モード=" + String(practiceSettings?.viewSelect) + ", Stage3=" + String(VIEW.STAGE3));
         if (practiceSettings?.viewSelect !== VIEW.STAGE3) {
-            markerDebugTrace.push("Stage3以外のため終了");
             return;
         }
         const rect = canvas.getBoundingClientRect();
@@ -18861,40 +18878,17 @@ if (!canvas.dataset.stage3EditHandler) {
         const x = (e.clientX - rect.left) * sx;
         const y = (e.clientY - rect.top) * sy;
         let best = -1, bestDistance = Infinity;
-        let nearestIndex = -1, nearestDistance = Infinity;
-        let nearestX = null, nearestY = null;
-        let minNoteX = Infinity, maxNoteX = -Infinity;
-        let minNoteY = Infinity, maxNoteY = -Infinity;
         for (let i = 0; i < stage3NoteHitPositions.length; i++) {
             const hit = stage3NoteHitPositions[i];
-            minNoteX = Math.min(minNoteX, hit.x);
-            maxNoteX = Math.max(maxNoteX, hit.x);
-            minNoteY = Math.min(minNoteY, hit.y);
-            maxNoteY = Math.max(maxNoteY, hit.y);
             const distance = Math.hypot(x - hit.x, y - hit.y);
-            if (distance < nearestDistance) {
-                nearestIndex = i;
-                nearestDistance = distance;
-                nearestX = hit.x;
-                nearestY = hit.y;
-            }
             if (distance < 20 && distance < bestDistance) {
                 best = i;
                 bestDistance = distance;
             }
         }
-        markerDebugTrace.push("クリック座標=" + x.toFixed(1) + "," + y.toFixed(1));
-        markerDebugTrace.push("canvas実寸=" + canvas.width + "x" + canvas.height + ", 表示寸法=" + rect.width.toFixed(1) + "x" + rect.height.toFixed(1));
-        markerDebugTrace.push("登録済み音符数=" + stage3NoteHitPositions.length);
-        markerDebugTrace.push("最も近い音符=" + nearestIndex + ", 距離=" + (nearestIndex < 0 ? "なし" : nearestDistance.toFixed(1)));
-        markerDebugTrace.push("最も近い音符の登録座標=" + (nearestIndex < 0 ? "なし" : nearestX.toFixed(1) + "," + nearestY.toFixed(1)));
-        markerDebugTrace.push("登録音符の座標範囲=X " + (nearestIndex < 0 ? "なし" : minNoteX.toFixed(1) + "～" + maxNoteX.toFixed(1)) + ", Y " + (nearestIndex < 0 ? "なし" : minNoteY.toFixed(1) + "～" + maxNoteY.toFixed(1)));
-        markerDebugTrace.push("クリック生座標(clientX,clientY)=" + e.clientX.toFixed(1) + "," + e.clientY.toFixed(1) + ", canvas左上=" + rect.left.toFixed(1) + "," + rect.top.toFixed(1));
         if (best < 0) {
-            markerDebugTrace.push("判定結果: 20px以内に音符なし");
             return;
         }
-        markerDebugTrace.push("判定結果: 音符を検出 index=" + best);
         selectNoteForAnnotation(stage3NoteHitPositions[best].note);
         showNoteMenu(e.clientX, e.clientY);
     });
@@ -20019,13 +20013,6 @@ let currentMarker = {
 
 function showMarkerSubMenu(category){
 
-    markerDebugTrace.push(
-        category + "メニュー表示: selectedNote=" + (!!selectedNote) +
-        ", markerTargetNote=" + (!!markerTargetNote) +
-        ", selectedNoteId=" + String(selectedNoteId) +
-        ", markerTargetNoteId=" + String(markerTargetNoteId)
-    );
-
     $("mainNoteMenu").style.display = "none";
 
     const menu = $("textMenu");
@@ -20065,14 +20052,6 @@ function showMarkerSubMenu(category){
 
                 case "Width":
                     currentMarker.width = Number(item);
-                    markerDebugTrace.push(
-                        "Width選択直前: selectedNote=" + (!!selectedNote) +
-                        ", markerTargetNote=" + (!!markerTargetNote) +
-                        ", selectedNoteId=" + String(selectedNoteId) +
-                        ", markerTargetNoteId=" + String(markerTargetNoteId) +
-                        ", scoreData=" + (Array.isArray(scoreData) ? scoreData.length + "件" : typeof scoreData)
-                    );
-                    alert("マーカー診断情報\n" + markerDebugTrace.join("\n"));
                     setMarker();
                     break;
             }
