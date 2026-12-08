@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp427
+demp428
 </title>
 <style>
 
@@ -231,7 +231,16 @@ demp427
     type="button" 
     id="playScoreButton"
     value="▶️"
-    onclick="playScore()">
+    onclick="sharedPlaybackStart()">
+<label for="sharedPlaybackBpm" style="font-size:80%; margin-left:6px">BPM</label>
+<input
+    type="number"
+    id="sharedPlaybackBpm"
+    value="18"
+    min="1"
+    step="0.1"
+    onchange="sharedPlaybackBpmChanged()"
+    style="width:52px">
 <input 
     type="button" 
     id="startRecordingButton"
@@ -254,7 +263,13 @@ demp427
 <input type="button" 
     id="btnPause" 
     value="⏸" 
-    onclick="pauseButton()">
+    onclick="sharedPlaybackPause()">
+<input type="button"
+    id="stage4ResetButton"
+    value="↺"
+    title="Reset staff cursor"
+    onclick="stage4Reset()"
+    style="display:none">
 <input type="button" id="btnFirstMeasure" value="|◀" onclick="goToFirstMeasure()">
 <input type="button" id="btnBackOnePage" value="◀◀" onclick="goBackOnePage()">
 <input type="button" id="btnBackOneMeasure" value="◀" onclick="goBackOneMeasure()">
@@ -262,14 +277,8 @@ demp427
 <input type="button" id="btnForwardOnePage" value="▶▶" onclick="goForwardOnePage()">
 <input type="button" id="btnLastMeasure" value="▶|" onclick="goToLastMeasure()">
   
-<div id="stage4Controls" style="display:none; margin:8px 0;">
-    <input type="button" value="▶ Start" onclick="stage4Start()">
-    <input type="button" value="Ⅱ Pause" onclick="stage4Pause()">
-    <input type="button" value="↺ Reset" onclick="stage4Reset()">
-    <label style="font-size:80%; margin-left:10px">Scroll speed</label>
-    <input id="stage4Speed" type="number" value="90" min="20" max="300" step="10" style="width:55px"> px/sec
-    <span style="font-size:80%; margin-left:8px">(prototype playback simulation)</span>
-</div>
+<!-- Stage 4 uses the same Start, Pause, and BPM controls as the piano roll. -->
+<div id="stage4Controls" style="display:none"></div>
 <div id="mainPage" style="position:relative; overflow:visible; max-width:100%; width:100%; box-sizing:border-box;">
     <canvas id="canvas"></canvas>
 </div>
@@ -2031,6 +2040,7 @@ function updateSettingsUi(){
 	setVal("hands", settings.hands);
 	setVal("measuresPerScreen", settings.measuresPerScreen);
 	setVal("x_bpm", settings.playbackBpm );
+    setVal("sharedPlaybackBpm", settings.playbackBpm);
 	setVal("nl1", settings.noteTextType);
 	setVal("sv1", settings.viewSelect);
 
@@ -4005,6 +4015,34 @@ function offSound(){
 
 let renderPlayBack;
 let noteData;
+
+// One shared playback interface for piano-roll and Stage 4 staff views.
+function sharedPlaybackStart() {
+    if (practiceSettings.viewSelect === VIEW.STAGE4) {
+        stage4Start();
+    } else {
+        playScore();
+    }
+}
+
+function sharedPlaybackPause() {
+    if (practiceSettings.viewSelect === VIEW.STAGE4) {
+        stage4Pause();
+    } else {
+        pauseButton();
+    }
+}
+
+function sharedPlaybackBpmChanged() {
+    const bpm = Number($("sharedPlaybackBpm").value);
+    if (!Number.isFinite(bpm) || bpm <= 0) {
+        setVal("sharedPlaybackBpm", practiceSettings.playbackBpm);
+        return;
+    }
+    setVal("x_bpm", bpm);
+    practiceSettings.playbackBpm = bpm;
+    saveSettings();
+}
 
 async function playScore(){
 
@@ -18629,7 +18667,7 @@ function stage4DrawFrame() {
 
 function showStaffScoreStage4() {
     stage4StopAnimation();
-    $('stage4Controls').style.display = 'block';
+    $('stage4Controls').style.display = 'none';
 
     // Render Stage 3 first so all notation, key labels, note labels,
     // fingering, comments, markers, and symbols are carried into Stage 4.
@@ -18687,7 +18725,10 @@ function stage4Animate(timestamp) {
     if (!stage4Running) return;
     if (stage4LastFrame) {
         const elapsed = Math.min(0.05, (timestamp - stage4LastFrame) / 1000);
-        const speed = Math.max(20, Math.min(300, Number($('stage4Speed').value) || 90));
+        const bpm = Math.max(1, Number($('x_bpm').value) || 18);
+        const measuresPerSystem = Math.max(1, Number(stage4Layout?.measuresPerSystem) || 2);
+        const beatsPerMeasure = ticksPerMeasure / ticksPerQuarterNote;
+        const speed = (STAGE4_CONTENT_WIDTH / measuresPerSystem) * (bpm / (60 * beatsPerMeasure));
         stage4Progress += speed * elapsed;
 
         if (stage4Progress >= STAGE4_CONTENT_WIDTH) {
@@ -18731,6 +18772,9 @@ function stage4Reset() {
 
 function showSelectedView() {
 
+    // Keep the visible shared BPM control synchronized with the settings value.
+    setVal("sharedPlaybackBpm", practiceSettings.playbackBpm);
+
     // Restore the shared canvas defaults whenever leaving Stage 4.
     // Stage 4's sizing must not affect piano roll, Stage 1/2, or Stage 3.
     if (practiceSettings.viewSelect !== VIEW.STAGE4) {
@@ -18748,7 +18792,8 @@ function showSelectedView() {
         }
     }
 
-    $("stage4Controls").style.display = practiceSettings.viewSelect === VIEW.STAGE4 ? "block" : "none";
+    $("stage4Controls").style.display = "none";
+    $("stage4ResetButton").style.display = practiceSettings.viewSelect === VIEW.STAGE4 ? "inline-block" : "none";
 
     switch (practiceSettings.viewSelect) {
 
