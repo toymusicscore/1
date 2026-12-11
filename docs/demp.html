@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp431
+demp432
 </title>
 <style>
 .fingerInput{
@@ -13542,10 +13542,11 @@ function onsetMinimumGap(tick, onsetNotes) {
 // visible clearance. The time scale itself remains strictly linear.
 return onsetNeedsAccidental(tick, onsetNotes) ? 44 : 20;
 }
-// Use one affine tick-to-x mapping throughout every measure. A fixed left
-// inset reserves accidental space; a fixed right inset protects the barline.
-const timeXLeftInset = 38;
-const timeXRightInset = 14;
+// Map the first beat exactly to the measure's left barline and the
+// end of the measure to its right barline. Accidentals may extend left
+// of the notehead; they must not shift the rhythmic onset itself.
+const timeXLeftInset = 0;
+const timeXRightInset = 0;
 // Expand the common measure width until every adjacent onset can retain
 // its glyph clearance without moving any individual onset off its time.
 for (const onsetMap of measureOnsets.values()) {
@@ -13562,8 +13563,7 @@ measureWidth = Math.max(measureWidth, requiredWidth);
 // This is the sole horizontal time mapping used for notes, rests, and labels.
 function stage3TimeXWithinMeasure(tick) {
 const withinMeasure = ((Number(tick) % measureTicks) + measureTicks) % measureTicks;
-return timeXLeftInset + (withinMeasure / measureTicks) *
-(measureWidth - timeXLeftInset - timeXRightInset);
+return (withinMeasure / measureTicks) * measureWidth;
 }
 // Reserve room for a full seven-symbol key signature, followed by the
 // time signature, before the first measure begins.
@@ -13846,7 +13846,27 @@ const timeSignatureX = signatureEndX + 9;
 drawTimeSignature(timeSignatureX, trebleY + 1);
 // Show the same time signature on both staves of the grand staff.
 drawTimeSignature(timeSignatureX, bassY + 1);
-// Measure bars and labels. The first bar begins after the clefs/key signature.
+// Draw beat guide lines first at the standard staff-line width, then
+// draw stronger barlines over them. The first beat is the barline itself.
+const measureBeatTicks = Math.max(1, beatTicks);
+ctx.save();
+ctx.strokeStyle = "#555";
+ctx.lineWidth = 1;
+for (let m = firstMeasure; m < lastMeasure; m++) {
+const measureX = noteStartX + (m - firstMeasure) * measureWidth;
+for (let beatTick = measureBeatTicks; beatTick < measureTicks; beatTick += measureBeatTicks) {
+const beatX = measureX + (beatTick / measureTicks) * measureWidth;
+ctx.beginPath();
+ctx.moveTo(beatX, trebleY);
+ctx.lineTo(beatX, bassY + 4 * lineGap);
+ctx.stroke();
+}
+}
+ctx.restore();
+// Measure bars and labels. Bar lines are thicker than the beat guides.
+ctx.save();
+ctx.strokeStyle = "#111";
+ctx.lineWidth = 2;
 for (let m = firstMeasure; m <= lastMeasure; m++) {
 const x = noteStartX + (m - firstMeasure) * measureWidth;
 ctx.beginPath();
@@ -13859,6 +13879,7 @@ ctx.fillStyle = "#222";
 ctx.fillText(String(m + 1), x + 4, trebleY - 8);
 }
 }
+ctx.restore();
 // Key names are placed above the staff; key signatures are shown only
 // at the beginning of each staff-score line to avoid crowding bar starts.
 const visibleSegments = chosen.filter(item => item.seg.startTick < systemEndTick && item.seg.endTick > systemStartTick);
