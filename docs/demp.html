@@ -5,7 +5,7 @@
 <meta name="viewport"
       content="width=device-width,initial-scale=1">
 <title>
-demp428
+demp429
 </title>
 <style>
 
@@ -238,7 +238,7 @@ demp428
     id="sharedPlaybackBpm"
     value="18"
     min="1"
-    step="0.1"
+    step="1"
     onchange="sharedPlaybackBpmChanged()"
     style="width:52px">
 <input 
@@ -403,7 +403,7 @@ demp428
     name="x_bpm"
     value="1"
     min="1"
-    step="0.1"
+    step="1"
 	onchange = "onSettingsChange()";
     style="width:40px">
 <input
@@ -4034,11 +4034,14 @@ function sharedPlaybackPause() {
 }
 
 function sharedPlaybackBpmChanged() {
-    const bpm = Number($("sharedPlaybackBpm").value);
+    const bpm = Math.round(Number($("sharedPlaybackBpm").value));
+
     if (!Number.isFinite(bpm) || bpm <= 0) {
         setVal("sharedPlaybackBpm", practiceSettings.playbackBpm);
         return;
     }
+
+    setVal("sharedPlaybackBpm", bpm);
     setVal("x_bpm", bpm);
     practiceSettings.playbackBpm = bpm;
     saveSettings();
@@ -18589,9 +18592,9 @@ function stage4DrawFrame() {
     const headerWidth = Math.min(STAGE4_HEADER_WIDTH, stage4Strip.width);
     const contentWidth = STAGE4_CONTENT_WIDTH;
     const progress = Math.max(0, Math.min(contentWidth, stage4Progress));
-    const playedWidth = Math.min(progress, contentWidth * 0.25);
-    const blankWidth = Math.min(Math.max(0, progress - contentWidth * 0.25), contentWidth * 0.10);
-    const futureWidth = Math.max(0, progress - contentWidth * 0.35);
+    const playedWidth = Math.min(progress, contentWidth * 0.20);
+    const blankWidth = Math.min(Math.max(0, progress - contentWidth * 0.20), contentWidth * 0.05);
+    const futureWidth = Math.max(0, progress - contentWidth * 0.25);
     const prePlayWidth = Math.max(0, contentWidth - progress);
 
     // The score position immediately under the playhead in the continuous strip.
