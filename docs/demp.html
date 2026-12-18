@@ -13543,31 +13543,6 @@ function onsetMinimumGap(tick, onsetNotes) {
 return onsetNeedsAccidental(tick, onsetNotes) ? 44 : 20;
 }
 
-/*
-// Map the first beat exactly to the measure's left barline and the
-// end of the measure to its right barline. Accidentals may extend left
-// of the notehead; they must not shift the rhythmic onset itself.
-const timeXLeftInset = 0;
-const timeXRightInset = 0;
-// Expand the common measure width until every adjacent onset can retain
-// its glyph clearance without moving any individual onset off its time.
-for (const onsetMap of measureOnsets.values()) {
-const ticks = [...onsetMap.keys()].sort((a, b) => a - b);
-for (let i = 1; i < ticks.length; i++) {
-const deltaTicks = ticks[i] - ticks[i - 1];
-if (deltaTicks <= 0) continue;
-const minGap = onsetMinimumGap(ticks[i], onsetMap.get(ticks[i]));
-const requiredWidth = timeXLeftInset + timeXRightInset +
-(minGap * measureTicks / deltaTicks);
-measureWidth = Math.max(measureWidth, requiredWidth);
-}
-}
-// This is the sole horizontal time mapping used for notes, rests, and labels.
-function stage3TimeXWithinMeasure(tick) {
-const withinMeasure = ((Number(tick) % measureTicks) + measureTicks) % measureTicks;
-return (withinMeasure / measureTicks) * measureWidth;
-}
-*/
 // Use one affine tick-to-x mapping throughout every measure.
 // The first beat is offset from the barline, leaving room for accidentals.
 const timeXLeftInset = 38;
