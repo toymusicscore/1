@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp436
+demp437
 </title>
 <style>
 .fingerInput{
@@ -13543,30 +13543,49 @@ function onsetMinimumGap(tick, onsetNotes) {
 return onsetNeedsAccidental(tick, onsetNotes) ? 44 : 20;
 }
 
-// Use one affine tick-to-x mapping throughout every measure.
-// The first beat is offset from the barline, leaving room for accidentals.
+// Use one continuous linear time scale across all measures.
+// Keep the first beat offset from the barline, but do not add
+// extra spacing at measure boundaries.
 const timeXLeftInset = 38;
-const timeXRightInset = 14;
+const timeXRightInset = 0;
 
-// Expand the common measure width until every adjacent onset can retain
-// its glyph clearance without moving any individual onset off its time.
+// Collect every onset across the entire score.
+// This includes the interval between the last note of one measure
+// and the first note of the following measure.
+const allOnsets = new Map();
+
 for (const onsetMap of measureOnsets.values()) {
-    const ticks = [...onsetMap.keys()].sort((a, b) => a - b);
-    for (let i = 1; i < ticks.length; i++) {
-        const deltaTicks = ticks[i] - ticks[i - 1];
-        if (deltaTicks <= 0) continue;
-        const minGap = onsetMinimumGap(ticks[i], onsetMap.get(ticks[i]));
-        const requiredWidth = timeXLeftInset + timeXRightInset +
-            (minGap * measureTicks / deltaTicks);
-        measureWidth = Math.max(measureWidth, requiredWidth);
+    for (const [tick, onsetNotes] of onsetMap.entries()) {
+        allOnsets.set(tick, onsetNotes);
     }
+}
+
+const allTicks = [...allOnsets.keys()].sort((a, b) => a - b);
+
+// Expand the measure width so that every adjacent onset,
+// including measure-crossing onsets, has sufficient clearance.
+for (let i = 1; i < allTicks.length; i++) {
+    const deltaTicks = allTicks[i] - allTicks[i - 1];
+    if (deltaTicks <= 0) continue;
+
+    const minGap = onsetMinimumGap(
+        allTicks[i],
+        allOnsets.get(allTicks[i])
+    );
+
+    const requiredWidth =
+        minGap * measureTicks / deltaTicks;
+
+    measureWidth = Math.max(measureWidth, requiredWidth);
 }
 
 // This is the sole horizontal time mapping used for notes, rests, and labels.
 function stage3TimeXWithinMeasure(tick) {
-    const withinMeasure = ((Number(tick) % measureTicks) + measureTicks) % measureTicks;
-    return timeXLeftInset + (withinMeasure / measureTicks) *
-        (measureWidth - timeXLeftInset - timeXRightInset);
+    const withinMeasure =
+        ((Number(tick) % measureTicks) + measureTicks) % measureTicks;
+
+    return timeXLeftInset +
+        (withinMeasure / measureTicks) * measureWidth;
 }
 
 // Reserve room for a full seven-symbol key signature, followed by the
@@ -13582,7 +13601,7 @@ measuresPerSystem,
 measureTicks,
 timeXLeftInset,
 timeXRightInset,
-pixelsPerTick: (measureWidth - timeXLeftInset - timeXRightInset) / measureTicks
+pixelsPerTick: measureWidth / measureTicks
 };
 const staffTop = 126;
 const staffGap = 126;
