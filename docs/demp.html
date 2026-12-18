@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp435
+demp436
 </title>
 <style>
 .fingerInput{
@@ -13963,34 +13963,6 @@ const accidental = musicReadingMode
 : spelling.alteration !== activeAlteration;
 if (!musicReadingMode) accidentalAtBar.set(accidentalKey, spelling.alteration);
 rendered.push({ note, x, y: yy, step, baseY, isTreble, spelling, accidental, info: noteDurationInfo(note) });
-}
-// Separate close noteheads in simultaneous chords. The score uses
-// large circular labels in some modes, so adjacent staff positions
-// need more horizontal clearance than ordinary oval noteheads.
-// Keep the rhythmic onset unchanged; only the visual notehead x is
-// staggered. This also gives the chord a clean, single stem anchor.
-const closeChordNotes = new Map();
-for (const item of rendered) {
-const key = (item.isTreble ? "T" : "B") + ":" + String(item.note.start);
-if (!closeChordNotes.has(key)) closeChordNotes.set(key, []);
-closeChordNotes.get(key).push(item);
-}
-for (const chord of closeChordNotes.values()) {
-if (chord.length < 2) continue;
-chord.sort((a, b) => a.y - b.y || Number(a.note.midi) - Number(b.note.midi));
-let previousY = null;
-let closeIndex = 0;
-for (const item of chord) {
-if (previousY === null || Math.abs(item.y - previousY) >= 15) {
-closeIndex = 0;
-} else {
-closeIndex++;
-}
-// Alternate noteheads horizontally when their vertical
-// separation is too small to keep them visually distinct.
-if (closeIndex > 0) item.x += (closeIndex % 2 ? 1 : -1) * 12;
-previousY = item.y;
-}
 }
 // Save the final notehead positions after chord-spacing adjustments.
 // Click targets reference the original shared note objects.
