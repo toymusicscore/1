@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp440
+demp441
 </title>
 <style>
 .fingerInput{
@@ -13753,21 +13753,26 @@ const systemEndTick = lastMeasure * measureTicks;
 ctx.strokeStyle = "#222";
 ctx.lineWidth = 1;
 for (const baseY of [trebleY, bassY]) {
-for (let line = 0; line < 5; line++) {
-ctx.beginPath();
-ctx.moveTo(
-    Math.max(0, left - 10),
-    baseY + line * lineGap
-);
+    for (let line = 0; line < 5; line++) {
+        ctx.beginPath();
 
-ctx.lineTo(
-    noteStartX +
-    (lastMeasure - firstMeasure) * measureWidth,
-    baseY + line * lineGap
-);
+        ctx.moveTo(
+            Math.max(0, left - 10),
+            baseY + line * lineGap
+        );
 
-ctx.stroke();
-}
+        ctx.lineTo(
+            Math.min(
+                canvas.width - 1,
+                noteStartX +
+                (lastMeasure - firstMeasure) * measureWidth +
+                20
+            ),
+            baseY + line * lineGap
+        );
+
+        ctx.stroke();
+    }
 }
 // Fit each clef glyph to its intended vertical span using the actual
 // font bounds, so the symbol grows as much as possible without
