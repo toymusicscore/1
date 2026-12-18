@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp437
+demp438
 </title>
 <style>
 .fingerInput{
@@ -2113,6 +2113,8 @@ let estimatedKey = null;
 let estimatedLabelType = "sharp";
 let estimatedMeasureKeys = [];
 let estimatedKeySegments = [];
+let STAGE4_PAGE_STRIDE = 0;
+let STAGE4_FIRST_BEAT_OFFSET = 38;
 //========================================
 // Initialize
 //========================================
@@ -13608,7 +13610,9 @@ const staffGap = 126;
 const lineGap = 10;
 const systemHeight = 270;
 const systems = Math.ceil(measureCount / measuresPerSystem);
-const width = noteStartX + measuresPerSystem * measureWidth + 35;
+const width = noteStartX +
+    measuresPerSystem * measureWidth +
+    timeXLeftInset + 35;
 canvas.width = width;
 canvas.height = Math.max(360, staffTop + systems * systemHeight + 35);
 ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -13896,7 +13900,10 @@ ctx.save();
 ctx.strokeStyle = "#111";
 ctx.lineWidth = 2;
 for (let m = firstMeasure; m <= lastMeasure; m++) {
-const x = noteStartX + (m - firstMeasure) * measureWidth;
+// Add a small visual margin after the last measure of each system.
+const x = noteStartX +
+    (m - firstMeasure) * measureWidth +
+    (m === lastMeasure ? 20 : 0);
 ctx.beginPath();
 ctx.moveTo(x, trebleY);
 ctx.lineTo(x, bassY + 4 * lineGap);
@@ -14533,7 +14540,12 @@ const blankWidth = Math.min(Math.max(0, progress - contentWidth * 0.20), content
 const futureWidth = Math.max(0, progress - contentWidth * 0.25);
 const prePlayWidth = Math.max(0, contentWidth - progress);
 // The score position immediately under the playhead in the continuous strip.
-const playheadSourceX = STAGE4_HEADER_WIDTH + stage4SourceOffset + progress;
+// The source position starts at the first beat, not at the barline.
+const playheadSourceX =
+    STAGE4_HEADER_WIDTH +
+    stage4SourceOffset +
+    STAGE4_FIRST_BEAT_OFFSET +
+    progress;
 canvas.width = STAGE4_VIEW_WIDTH;
 canvas.height = STAGE4_CROP_HEIGHT + 35;
 canvas.style.width = `min(${STAGE4_VIEW_WIDTH}px, 100%)`;
@@ -14560,10 +14572,19 @@ sx, 0, clippedWidth, STAGE4_CROP_HEIGHT,
 dx, 0, clippedWidth, STAGE4_CROP_HEIGHT);
 };
 // Right of the playhead: the score that has not yet been played.
-drawSource(playheadSourceX, prePlayWidth, panelX + progress, prePlayWidth);
-// Immediately left of the playhead: up to 20% of already-played score.
-drawSource(playheadSourceX - playedWidth, playedWidth,
-panelX + progress - playedWidth, playedWidth);
+drawSource(
+    playheadSourceX,
+    prePlayWidth,
+    panelX + STAGE4_FIRST_BEAT_OFFSET + progress,
+    prePlayWidth
+);
+
+drawSource(
+    playheadSourceX - playedWidth,
+    playedWidth,
+    panelX + STAGE4_FIRST_BEAT_OFFSET + progress - playedWidth,
+    playedWidth
+);
 // Left of the blank divider: the score that will be brought forward later.
 // It is sourced from beyond the not-yet-played region.
 drawSource(playheadSourceX + prePlayWidth, futureWidth,
@@ -14576,7 +14597,9 @@ ctx.beginPath();
 ctx.moveTo(panelX, 0);
 ctx.lineTo(panelX, STAGE4_CROP_HEIGHT - 1);
 ctx.stroke();
-stage4CursorX = panelX + progress;
+// The red playhead follows the first-beat position.
+stage4CursorX =
+    panelX + STAGE4_FIRST_BEAT_OFFSET + progress;
 STAGE4_RIGHT_EDGE = scoreRight;
 // Moving playhead, restricted to the score area.
 ctx.strokeStyle = '#d22';
@@ -14608,25 +14631,47 @@ const layout = stage4Layout || {};
 const headerWidth = Math.max(80, Math.min(source.width - 80, Number(layout.headerX) || 165));
 const measureWidth = Math.max(80, Number(layout.measureWidth) || 220);
 const measuresInSystem = Math.max(1, Number(layout.measuresPerSystem) || 2);
-const contentWidth = Math.min(source.width - headerWidth, measureWidth * measuresInSystem);
+const contentWidth = measureWidth * measuresInSystem;
+const firstBeatOffset = Math.max(
+    0,
+    Number(layout.timeXLeftInset) || 38
+);
+
 STAGE4_HEADER_WIDTH = headerWidth;
 STAGE4_CONTENT_WIDTH = contentWidth;
-STAGE4_VIEW_WIDTH = headerWidth + contentWidth;
-STAGE4_RIGHT_EDGE = headerWidth + contentWidth;
+STAGE4_FIRST_BEAT_OFFSET = firstBeatOffset;
+
+// One extra offset is reserved after each system.
+// This keeps the next system's first beat aligned with the same time scale.
+STAGE4_PAGE_STRIDE = contentWidth + firstBeatOffset;
+
+STAGE4_VIEW_WIDTH =
+    headerWidth + firstBeatOffset + contentWidth;
+
+STAGE4_RIGHT_EDGE = STAGE4_VIEW_WIDTH;
 // Join the music areas of all systems into one chronological strip.
 // The first system's clef/key/time-signature panel remains fixed.
 const strip = document.createElement('canvas');
-strip.width = headerWidth + contentWidth * systems;
+strip.width = headerWidth + STAGE4_PAGE_STRIDE * systems;
 strip.height = STAGE4_CROP_HEIGHT;
 const stripCtx = strip.getContext('2d');
 stripCtx.drawImage(source,
 0, STAGE4_CROP_TOP, headerWidth, STAGE4_CROP_HEIGHT,
 0, 0, headerWidth, STAGE4_CROP_HEIGHT);
 for (let i = 0; i < systems; i++) {
-const sy = STAGE4_CROP_TOP + i * STAGE4_SYSTEM_HEIGHT;
-stripCtx.drawImage(source,
-headerWidth, sy, contentWidth, STAGE4_CROP_HEIGHT,
-headerWidth + i * contentWidth, 0, contentWidth, STAGE4_CROP_HEIGHT);
+    const sy = STAGE4_CROP_TOP + i * STAGE4_SYSTEM_HEIGHT;
+
+    stripCtx.drawImage(
+        source,
+        headerWidth,
+        sy,
+        STAGE4_PAGE_STRIDE,
+        STAGE4_CROP_HEIGHT,
+        headerWidth + i * STAGE4_PAGE_STRIDE,
+        0,
+        STAGE4_PAGE_STRIDE,
+        STAGE4_CROP_HEIGHT
+    );
 }
 stage4Strip = strip;
 stage4SourceOffset = 0;
@@ -14638,13 +14683,14 @@ function stage4SeekToMeasure(measureNumber) {
 if (!stage4Strip) return;
 stage4StopAnimation();
 const measuresPerSystem = Math.max(1, Number(stage4Layout?.measuresPerSystem) || 2);
-const measureWidth = STAGE4_CONTENT_WIDTH / measuresPerSystem;
+const measureWidth =
+    Math.max(1, Number(stage4Layout?.measureWidth) || 220);
 const totalPages = Math.max(1, Math.ceil((stage4Strip.width - STAGE4_HEADER_WIDTH) / STAGE4_CONTENT_WIDTH));
 const totalMeasures = Math.max(1, Math.ceil(songLengthTicks / ticksPerMeasure));
 const measureIndex = Math.max(0, Math.min(totalMeasures - 1, Math.floor(measureNumber) - 1));
 const pageIndex = Math.min(totalPages - 1, Math.floor(measureIndex / measuresPerSystem));
 const measureInPage = measureIndex % measuresPerSystem;
-stage4SourceOffset = pageIndex * STAGE4_CONTENT_WIDTH;
+stage4SourceOffset = pageIndex * STAGE4_PAGE_STRIDE;
 stage4Progress = Math.min(STAGE4_CONTENT_WIDTH, measureInPage * measureWidth);
 stage4LastFrame = 0;
 stage4DrawFrame();
@@ -14678,7 +14724,8 @@ stage4Progress += speed * elapsed;
 if (stage4Progress >= STAGE4_CONTENT_WIDTH) {
 stage4Progress = STAGE4_CONTENT_WIDTH;
 stage4DrawFrame();
-const nextSourceOffset = stage4SourceOffset + STAGE4_CONTENT_WIDTH;
+const nextSourceOffset =
+    stage4SourceOffset + STAGE4_PAGE_STRIDE;
 const remaining = stage4Strip.width - STAGE4_HEADER_WIDTH - nextSourceOffset;
 if (remaining > 0.5) {
 stage4SourceOffset = nextSourceOffset;
