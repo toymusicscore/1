@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp433
+demp434
 </title>
 <style>
 .fingerInput{
@@ -13850,6 +13850,7 @@ const timeSignatureX = signatureEndX + 9;
 drawTimeSignature(timeSignatureX, trebleY + 1);
 // Show the same time signature on both staves of the grand staff.
 drawTimeSignature(timeSignatureX, bassY + 1);
+/*
 // Draw beat guide lines first at the standard staff-line width, then
 // draw stronger barlines over them. The first beat is the barline itself.
 const measureBeatTicks = Math.max(1, beatTicks);
@@ -13867,6 +13868,33 @@ ctx.stroke();
 }
 }
 ctx.restore();
+*/
+// Draw beat guide lines only in Music Reading Mode.
+// Beat positions use the same time mapping as note positions.
+if (musicReadingMode) {
+    ctx.save();
+    ctx.strokeStyle = "#555";
+    ctx.lineWidth = 1;
+
+    for (let m = firstMeasure; m < lastMeasure; m++) {
+        const measureX = noteStartX + (m - firstMeasure) * measureWidth;
+
+        for (
+            let beatTick = 0;
+            beatTick < measureTicks;
+            beatTick += measureBeatTicks
+        ) {
+            const beatX = measureX + stage3TimeXWithinMeasure(beatTick);
+
+            ctx.beginPath();
+            ctx.moveTo(beatX, trebleY);
+            ctx.lineTo(beatX, bassY + 4 * lineGap);
+            ctx.stroke();
+        }
+    }
+
+    ctx.restore();
+}
 // Measure bars and labels. Bar lines are thicker than the beat guides.
 ctx.save();
 ctx.strokeStyle = "#111";
