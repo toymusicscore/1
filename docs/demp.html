@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp441
+demp442
 </title>
 <style>
 .fingerInput{
@@ -14599,11 +14599,15 @@ drawSource(
     prePlayWidth + symbolOverlap
 );
 
+// 1拍目より前の余白も含めて、再生済み部分を描画する
+const playedSourceWidth =
+    playedWidth + STAGE4_FIRST_BEAT_OFFSET;
+
 drawSource(
-    playheadSourceX - playedWidth,
-    playedWidth,
-    panelX + STAGE4_FIRST_BEAT_OFFSET + progress - playedWidth,
-    playedWidth
+    playheadSourceX - playedSourceWidth,
+    playedSourceWidth,
+    panelX + STAGE4_FIRST_BEAT_OFFSET + progress - playedSourceWidth,
+    playedSourceWidth
 );
 // Left of the blank divider: the score that will be brought forward later.
 // It is sourced from beyond the not-yet-played region.
