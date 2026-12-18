@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp438
+demp439
 </title>
 <style>
 .fingerInput{
@@ -2115,6 +2115,7 @@ let estimatedMeasureKeys = [];
 let estimatedKeySegments = [];
 let STAGE4_PAGE_STRIDE = 0;
 let STAGE4_FIRST_BEAT_OFFSET = 38;
+let stage4ElapsedTicks = 0;
 //========================================
 // Initialize
 //========================================
@@ -13549,7 +13550,7 @@ return onsetNeedsAccidental(tick, onsetNotes) ? 44 : 20;
 // Keep the first beat offset from the barline, but do not add
 // extra spacing at measure boundaries.
 const timeXLeftInset = 38;
-const timeXRightInset = 0;
+const timeXRightInset = 24;
 
 // Collect every onset across the entire score.
 // This includes the interval between the last note of one measure
@@ -13587,7 +13588,8 @@ function stage3TimeXWithinMeasure(tick) {
         ((Number(tick) % measureTicks) + measureTicks) % measureTicks;
 
     return timeXLeftInset +
-        (withinMeasure / measureTicks) * measureWidth;
+        (withinMeasure / measureTicks) *
+        (measureWidth - timeXLeftInset - timeXRightInset);
 }
 
 // Reserve room for a full seven-symbol key signature, followed by the
@@ -13753,8 +13755,20 @@ ctx.lineWidth = 1;
 for (const baseY of [trebleY, bassY]) {
 for (let line = 0; line < 5; line++) {
 ctx.beginPath();
-ctx.moveTo(left, baseY + line * lineGap);
-ctx.lineTo(noteStartX + (lastMeasure - firstMeasure) * measureWidth, baseY + line * lineGap);
+ctx.moveTo(
+    Math.max(0, left - 10),
+    baseY + line * lineGap
+);
+
+ctx.lineTo(
+    Math.min(
+        canvas.width - 1,
+        noteStartX +
+        (lastMeasure - firstMeasure) * measureWidth +
+        timeXLeftInset
+    ),
+    baseY + line * lineGap
+);
 ctx.stroke();
 }
 }
@@ -14572,11 +14586,15 @@ sx, 0, clippedWidth, STAGE4_CROP_HEIGHT,
 dx, 0, clippedWidth, STAGE4_CROP_HEIGHT);
 };
 // Right of the playhead: the score that has not yet been played.
+// 発音線上の音符・休符が途中で切れないように
+// 左側を20px重ねて描画する
+const symbolOverlap = 20;
+
 drawSource(
-    playheadSourceX,
-    prePlayWidth,
-    panelX + STAGE4_FIRST_BEAT_OFFSET + progress,
-    prePlayWidth
+    playheadSourceX - symbolOverlap,
+    prePlayWidth + symbolOverlap,
+    panelX + STAGE4_FIRST_BEAT_OFFSET + progress - symbolOverlap,
+    prePlayWidth + symbolOverlap
 );
 
 drawSource(
@@ -14676,24 +14694,39 @@ for (let i = 0; i < systems; i++) {
 stage4Strip = strip;
 stage4SourceOffset = 0;
 stage4Progress = 0;
+stage4ElapsedTicks = 0;
 stage4CursorX = STAGE4_HEADER_WIDTH;
 stage4DrawFrame();
 }
 function stage4SeekToMeasure(measureNumber) {
-if (!stage4Strip) return;
-stage4StopAnimation();
-const measuresPerSystem = Math.max(1, Number(stage4Layout?.measuresPerSystem) || 2);
-const measureWidth =
-    Math.max(1, Number(stage4Layout?.measureWidth) || 220);
-const totalPages = Math.max(1, Math.ceil((stage4Strip.width - STAGE4_HEADER_WIDTH) / STAGE4_CONTENT_WIDTH));
-const totalMeasures = Math.max(1, Math.ceil(songLengthTicks / ticksPerMeasure));
-const measureIndex = Math.max(0, Math.min(totalMeasures - 1, Math.floor(measureNumber) - 1));
-const pageIndex = Math.min(totalPages - 1, Math.floor(measureIndex / measuresPerSystem));
-const measureInPage = measureIndex % measuresPerSystem;
-stage4SourceOffset = pageIndex * STAGE4_PAGE_STRIDE;
-stage4Progress = Math.min(STAGE4_CONTENT_WIDTH, measureInPage * measureWidth);
-stage4LastFrame = 0;
-stage4DrawFrame();
+    if (!stage4Strip) return;
+
+    stage4StopAnimation();
+
+    const measuresPerSystem =
+        Math.max(1, Number(stage4Layout?.measuresPerSystem) || 2);
+
+    const totalMeasures =
+        Math.max(1, Math.ceil(songLengthTicks / ticksPerMeasure));
+
+    const measureIndex = Math.max(
+        0,
+        Math.min(totalMeasures - 1, Math.floor(measureNumber) - 1)
+    );
+
+    const pageIndex = Math.floor(measureIndex / measuresPerSystem);
+    const measureInPage = measureIndex % measuresPerSystem;
+
+    stage4SourceOffset = pageIndex * STAGE4_PAGE_STRIDE;
+
+    stage4ElapsedTicks = measureInPage * ticksPerMeasure;
+
+    stage4Progress =
+        measureInPage * stage4Layout.measureWidth;
+
+    stage4LastFrame = 0;
+
+    stage4DrawFrame();
 }
 async function stage4Start() {
 if (stage4Running || stage4Starting) return;
@@ -14713,33 +14746,77 @@ stage4Starting = false;
 }
 }
 function stage4Animate(timestamp) {
-if (!stage4Running) return;
-if (stage4LastFrame) {
-const elapsed = Math.min(0.05, (timestamp - stage4LastFrame) / 1000);
-const bpm = Math.max(1, Number($('x_bpm').value) || 18);
-const measuresPerSystem = Math.max(1, Number(stage4Layout?.measuresPerSystem) || 2);
-const beatsPerMeasure = ticksPerMeasure / ticksPerQuarterNote;
-const speed = (STAGE4_CONTENT_WIDTH / measuresPerSystem) * (bpm / (60 * beatsPerMeasure));
-stage4Progress += speed * elapsed;
-if (stage4Progress >= STAGE4_CONTENT_WIDTH) {
-stage4Progress = STAGE4_CONTENT_WIDTH;
-stage4DrawFrame();
-const nextSourceOffset =
-    stage4SourceOffset + STAGE4_PAGE_STRIDE;
-const remaining = stage4Strip.width - STAGE4_HEADER_WIDTH - nextSourceOffset;
-if (remaining > 0.5) {
-stage4SourceOffset = nextSourceOffset;
-stage4Progress = 0;
-} else {
-stage4Pause();
-stage4LastFrame = timestamp;
-return;
-}
-}
-stage4DrawFrame();
-}
-stage4LastFrame = timestamp;
-if (stage4Running) stage4AnimationId = requestAnimationFrame(stage4Animate);
+    if (!stage4Running) return;
+
+    if (stage4LastFrame) {
+        const elapsed = Math.min(
+            0.05,
+            (timestamp - stage4LastFrame) / 1000
+        );
+
+        const bpm = Math.max(
+            1,
+            Number($('x_bpm').value) || 18
+        );
+
+        const measuresPerSystem =
+            Math.max(1, Number(stage4Layout?.measuresPerSystem) || 2);
+
+        // 経過時間を音楽上のtickに変換
+        stage4ElapsedTicks +=
+            elapsed * (bpm / 60) * ticksPerQuarterNote;
+
+        const pageTicks = measuresPerSystem * ticksPerMeasure;
+
+        // 1画面分の小節を通過した場合
+        if (stage4ElapsedTicks >= pageTicks) {
+            stage4DrawFrame();
+
+            const nextSourceOffset =
+                stage4SourceOffset + STAGE4_PAGE_STRIDE;
+
+            const remaining =
+                stage4Strip.width -
+                STAGE4_HEADER_WIDTH -
+                nextSourceOffset;
+
+            if (remaining > 0.5) {
+                stage4SourceOffset = nextSourceOffset;
+                stage4ElapsedTicks -= pageTicks;
+            } else {
+                stage4Pause();
+                stage4LastFrame = timestamp;
+                return;
+            }
+        }
+
+        // 現在位置の小節番号と小節内tick
+        const measureIndex = Math.floor(
+            stage4ElapsedTicks / ticksPerMeasure
+        );
+
+        const tickInMeasure =
+            stage4ElapsedTicks - measureIndex * ticksPerMeasure;
+
+        // Stage3と同じ時間座標計算
+        const measureWidth = stage4Layout.measureWidth;
+        const leftInset = stage4Layout.timeXLeftInset;
+        const rightInset = stage4Layout.timeXRightInset;
+
+        stage4Progress =
+            measureIndex * measureWidth +
+            (tickInMeasure / ticksPerMeasure) *
+            (measureWidth - leftInset - rightInset);
+    }
+
+    stage4DrawFrame();
+
+    stage4LastFrame = timestamp;
+
+    if (stage4Running) {
+        stage4AnimationId =
+            requestAnimationFrame(stage4Animate);
+    }
 }
 function stage4Pause() {
 // Stop both the Stage 4 scrolling cursor and the shared playback loop.
@@ -14755,6 +14832,7 @@ function stage4Reset() {
 stage4StopAnimation();
 stage4SourceOffset = 0;
 stage4Progress = 0;
+stage4ElapsedTicks = 0;
 stage4CursorX = STAGE4_HEADER_WIDTH;
 stage4DrawFrame();
 }
