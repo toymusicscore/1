@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp445
+demp446
 </title>
 <style>
 .fingerInput{
@@ -13650,7 +13650,7 @@ const oldType = previousSig?.type === "flat" ? "flat" : "sharp";
 const oldPositions = positionsFor(oldType);
 const oldOrder = previousSig?.type === "flat" ? flatNames : sharpNames;
 const order = sig?.type === "flat" ? flatNames : sharpNames;
-const symbol = sig?.type === "flat" ? "ó" : "ò";
+const symbol = sig?.type === "flat" ? "\u266D" : "\u266F";
 const count = sig ? (sig.type === "natural" ? 0 : sig.count) : 0;
 let offset = 0;
 ctx.save();
@@ -14122,10 +14122,10 @@ if (accidental) {
 ctx.font = "18px serif";
 ctx.fillStyle = "#111";
 ctx.textAlign = "left";
-const symbol = spelling.alteration <= -2 ? "𝄫"
-: spelling.alteration === -1 ? "ó"
-: spelling.alteration >= 2 ? "𝄪"
-: spelling.alteration === 1 ? "ò" : "♮";
+const symbol = spelling.alteration <= -2 ? "\u1D12B"
+: spelling.alteration === -1 ? "\u266D"
+: spelling.alteration >= 2 ? "\u1D12A"
+: spelling.alteration === 1 ? "\u266F" : "\u266E";
 // Measure the actual glyph width and position it with a clear
 // gap before the notehead; this avoids collisions across fonts.
 const accidentalWidth = ctx.measureText(symbol).width;
