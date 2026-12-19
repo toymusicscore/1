@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp444
+demp445
 </title>
 <style>
 .fingerInput{
@@ -13895,11 +13895,11 @@ if (musicReadingMode) {
     ctx.strokeStyle = "#888";
     ctx.lineWidth = 1;
 
-    // Draw beat lines inside the displayed measures.
     for (let m = firstMeasure; m < lastMeasure; m++) {
         const measureX =
             noteStartX + (m - firstMeasure) * measureWidth;
 
+        // Draw beat lines inside the measure.
         for (
             let beatTick = 0;
             beatTick < measureTicks;
@@ -13913,19 +13913,17 @@ if (musicReadingMode) {
             ctx.lineTo(beatX, bassY + 4 * lineGap);
             ctx.stroke();
         }
+
+        // Draw the next measure's first-beat equivalent
+        // at the end of the current measure.
+        const lastBeatX =
+            measureX + measureWidth - timeXRightInset;
+
+        ctx.beginPath();
+        ctx.moveTo(lastBeatX, trebleY);
+        ctx.lineTo(lastBeatX, bassY + 4 * lineGap);
+        ctx.stroke();
     }
-
-    // Draw the first-beat line following the last measure.
-    const nextMeasureX =
-        noteStartX + (lastMeasure - firstMeasure) * measureWidth;
-
-    const nextFirstBeatX =
-        nextMeasureX + stage3TimeXWithinMeasure(0);
-
-    ctx.beginPath();
-    ctx.moveTo(nextFirstBeatX, trebleY);
-    ctx.lineTo(nextFirstBeatX, bassY + 4 * lineGap);
-    ctx.stroke();
 
     ctx.restore();
 }
