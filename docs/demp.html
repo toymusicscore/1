@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp442
+demp443
 </title>
 <style>
 .fingerInput{
@@ -13890,17 +13890,25 @@ drawTimeSignature(timeSignatureX, trebleY + 1);
 // Show the same time signature on both staves of the grand staff.
 drawTimeSignature(timeSignatureX, bassY + 1);
 // Draw beat guide lines only in Music Reading Mode.
-// The first beat is offset from the barline using the common time mapping.
+// Include the first beat position of the following measure
+// at the end of each staff system.
 if (musicReadingMode) {
     ctx.save();
     ctx.strokeStyle = "#888";
     ctx.lineWidth = 1;
 
+    // Beat lines inside the displayed measures.
     for (let m = firstMeasure; m < lastMeasure; m++) {
-        const measureX = noteStartX + (m - firstMeasure) * measureWidth;
+        const measureX =
+            noteStartX + (m - firstMeasure) * measureWidth;
 
-        for (let beatTick = 0; beatTick < measureTicks; beatTick += beatTicks) {
-            const beatX = measureX + stage3TimeXWithinMeasure(beatTick);
+        for (
+            let beatTick = 0;
+            beatTick < measureTicks;
+            beatTick += beatTicks
+        ) {
+            const beatX =
+                measureX + stage3TimeXWithinMeasure(beatTick);
 
             ctx.beginPath();
             ctx.moveTo(beatX, trebleY);
@@ -13908,6 +13916,18 @@ if (musicReadingMode) {
             ctx.stroke();
         }
     }
+
+    // Add the first-beat guide line of the next measure.
+    const nextMeasureX =
+        noteStartX + (lastMeasure - firstMeasure) * measureWidth;
+
+    const nextFirstBeatX =
+        nextMeasureX + stage3TimeXWithinMeasure(0);
+
+    ctx.beginPath();
+    ctx.moveTo(nextFirstBeatX, trebleY);
+    ctx.lineTo(nextFirstBeatX, bassY + 4 * lineGap);
+    ctx.stroke();
 
     ctx.restore();
 }
