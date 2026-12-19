@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp447
+demp448
 </title>
 <style>
 .fingerInput{
@@ -15156,6 +15156,70 @@ event.preventDefault();
 }
 }, true);
 }
+// Stage 4: map a click on the moving score back to the corresponding
+// Stage 3 note. All three views edit the same scoreData note objects, so
+// annotations are shared rather than copied between screens.
+if (!canvas.dataset.stage4AnnotationClickHandler) {
+    canvas.dataset.stage4AnnotationClickHandler = "1";
+    canvas.addEventListener("click", function(event) {
+        if (practiceSettings?.viewSelect !== VIEW.STAGE4 || !stage4Strip) return;
+
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / Math.max(1, rect.width);
+        const scaleY = canvas.height / Math.max(1, rect.height);
+        const x = (event.clientX - rect.left) * scaleX;
+        const y = (event.clientY - rect.top) * scaleY;
+        const row = Math.floor(y / STAGE4_CROP_HEIGHT);
+        if (row < 0 || row >= stage4Rows || x < STAGE4_HEADER_WIDTH || x > STAGE4_VIEW_WIDTH) return;
+
+        const pageIndex = Math.round(stage4SourceOffset / STAGE4_PAGE_STRIDE) + row;
+        let sourceX;
+        if (row > 0) {
+            // Lower rows are static previews of the following systems.
+            sourceX = STAGE4_HEADER_WIDTH + pageIndex * STAGE4_PAGE_STRIDE + (x - STAGE4_HEADER_WIDTH);
+        } else {
+            // The first row is assembled from three moving score regions.
+            const progress = Math.max(0, Math.min(STAGE4_CONTENT_WIDTH, stage4Progress));
+            const playedWidth = Math.min(progress, STAGE4_CONTENT_WIDTH * 0.20);
+            const prePlayWidth = Math.max(0, STAGE4_CONTENT_WIDTH - progress);
+            const futureWidth = Math.max(0, progress - STAGE4_CONTENT_WIDTH * 0.25);
+            const playheadSourceX = STAGE4_HEADER_WIDTH + stage4SourceOffset + STAGE4_FIRST_BEAT_OFFSET + progress;
+            const rightDestX = STAGE4_HEADER_WIDTH + STAGE4_FIRST_BEAT_OFFSET + progress - 20;
+            const rightSourceX = playheadSourceX - 20;
+            const playedDestX = STAGE4_HEADER_WIDTH + progress - playedWidth;
+            const playedSourceX = playheadSourceX - playedWidth - STAGE4_FIRST_BEAT_OFFSET;
+
+            if (futureWidth > 0 && x < STAGE4_HEADER_WIDTH + futureWidth) {
+                sourceX = playheadSourceX + prePlayWidth + (x - STAGE4_HEADER_WIDTH);
+            } else if (playedWidth > 0 && x >= playedDestX && x <= STAGE4_HEADER_WIDTH + STAGE4_FIRST_BEAT_OFFSET + progress) {
+                sourceX = playedSourceX + (x - playedDestX);
+            } else if (x >= rightDestX) {
+                sourceX = rightSourceX + (x - rightDestX);
+            } else {
+                return; // The intentional blank divider has no note to select.
+            }
+        }
+
+        const localSourceX = sourceX - pageIndex * STAGE4_PAGE_STRIDE;
+        const localSourceY = STAGE4_CROP_TOP + pageIndex * STAGE4_SYSTEM_HEIGHT + (y - row * STAGE4_CROP_HEIGHT);
+        let best = null;
+        let bestDistance = Infinity;
+        for (const hit of stage3NoteHitPositions) {
+            const dx = hit.x - localSourceX;
+            const dy = hit.y - localSourceY;
+            const distance = Math.hypot(dx, dy);
+            if (distance < 24 && distance < bestDistance) {
+                best = hit;
+                bestDistance = distance;
+            }
+        }
+        if (!best) return;
+        selectNoteForAnnotation(best.note);
+        showNoteMenu(event.clientX, event.clientY);
+        event.preventDefault();
+    }, true);
+}
+
 function showNoteMenu(x, y){
 const menu = $("noteMenu");
 // Always reopen at the top level. A previously opened submenu must
@@ -15227,8 +15291,29 @@ if (Object.prototype.hasOwnProperty.call(data, key)) note[key] = data[key];
 }
 function redrawNoteEditorView() {
 saveStage3NoteAnnotations();
-if (practiceSettings?.viewSelect === VIEW.STAGE3) showStaffScoreStage3();
-else lineScore(pauseTick);
+if (practiceSettings?.viewSelect === VIEW.STAGE3) {
+    showStaffScoreStage3();
+} else if (practiceSettings?.viewSelect === VIEW.STAGE4) {
+    // Rebuild the Stage 4 strip from the shared note data while preserving
+    // the current playback position and the selected number of rows.
+    const savedSourceOffset = stage4SourceOffset;
+    const savedProgress = stage4Progress;
+    const savedElapsedTicks = stage4ElapsedTicks;
+    const wasRunning = stage4Running;
+    stage4StopAnimation();
+    showStaffScoreStage4();
+    stage4SourceOffset = savedSourceOffset;
+    stage4Progress = savedProgress;
+    stage4ElapsedTicks = savedElapsedTicks;
+    stage4DrawFrame();
+    if (wasRunning) {
+        stage4Running = true;
+        stage4LastFrame = 0;
+        stage4AnimationId = requestAnimationFrame(stage4Animate);
+    }
+} else {
+    lineScore(pauseTick);
+}
 }
 function hideNoteMenu(){
 $("noteMenu").style.display = "none";
