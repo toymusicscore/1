@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp450
+demp451
 </title>
 <style>
 .fingerInput{
@@ -15946,22 +15946,6 @@ commentData[i - 1].item =
 rows[i].querySelector(".item").value;
 }
 }
-const commentPositionData = [
-"Left00",
-"Left01",
-"Left02",
-"Left03",
-"Left04",
-"Left05",
-"Left06",
-"Left07",
-"Left08",
-"Left09",
-"Left10",
-"Left11",
-"Left12",
-"Right"
-];
 function buildCommentMenuData(){
 const data = {};
 commentData.forEach(row=>{
@@ -16011,29 +15995,15 @@ commentMenuTree[category][sub].forEach(comment=>{
 const btn = document.createElement("button");
 btn.textContent = comment;
 btn.onclick = function(){
-showCommentPosition(comment);
+setComment(comment);
 };
 menu.appendChild(btn);
 });
 refreshNoteSubmenuLayout();
 }
-function showCommentPosition(comment){
-const menu = $("textMenu");
-menu.innerHTML = "";
-commentPositionData.forEach(position=>{
-const btn = document.createElement("button");
-btn.textContent = position;
-btn.onclick = function(){
-setComment(comment, position);
-};
-menu.appendChild(btn);
-});
-refreshNoteSubmenuLayout();
-}
-function setComment(comment, position){
+function setComment(comment){
 if(!selectedNote) return;
 selectedNote.comment = comment;
-selectedNote.commentPosition = position;
 redrawNoteEditorView();
 $("noteMenu").style.display = "none";
 $("mainNoteMenu").style.display = "block";
