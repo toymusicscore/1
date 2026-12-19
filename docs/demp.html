@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp446
+demp447
 </title>
 <style>
 .fingerInput{
@@ -14542,6 +14542,8 @@ STAGE4: 9
 // -----------------------------------------------------------------------------
 let stage4Layout = null;
 let stage4Strip = null;
+let stage4SystemHeaders = [];
+let stage4Rows = 1;
 let stage4AnimationId = null;
 let stage4LastFrame = 0;
 let stage4SourceOffset = 0;
@@ -14579,7 +14581,7 @@ const playheadSourceX =
     STAGE4_FIRST_BEAT_OFFSET +
     progress;
 canvas.width = STAGE4_VIEW_WIDTH;
-canvas.height = STAGE4_CROP_HEIGHT + 35;
+canvas.height = STAGE4_CROP_HEIGHT * stage4Rows + 35;
 canvas.style.width = `min(${STAGE4_VIEW_WIDTH}px, 100%)`;
 canvas.style.maxWidth = '100%';
 canvas.style.height = 'auto';
@@ -14593,6 +14595,35 @@ ctx.drawImage(stage4Strip,
 0, 0, headerWidth, STAGE4_CROP_HEIGHT,
 0, 0, headerWidth, STAGE4_CROP_HEIGHT);
 const panelX = STAGE4_HEADER_WIDTH;
+// Additional rows show the next systems in chronological order.
+// Only the first row has a moving playhead; lower rows are previews.
+const currentPageIndex = Math.round(stage4SourceOffset / STAGE4_PAGE_STRIDE);
+for (let row = 1; row < stage4Rows; row++) {
+    const pageIndex = currentPageIndex + row;
+    const rowY = row * STAGE4_CROP_HEIGHT;
+    const header = stage4SystemHeaders[pageIndex];
+    if (header) {
+        ctx.drawImage(header, 0, 0, header.width, header.height,
+            0, rowY, headerWidth, STAGE4_CROP_HEIGHT);
+    }
+    const sourceX = STAGE4_HEADER_WIDTH + pageIndex * STAGE4_PAGE_STRIDE;
+    if (sourceX < stage4Strip.width) {
+        const sourceWidth = Math.min(
+            STAGE4_PAGE_STRIDE,
+            stage4Strip.width - sourceX
+        );
+        ctx.drawImage(stage4Strip,
+            sourceX, 0, sourceWidth, STAGE4_CROP_HEIGHT,
+            panelX, rowY, sourceWidth, STAGE4_CROP_HEIGHT);
+    }
+    ctx.strokeStyle = '#bbb';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, rowY);
+    ctx.lineTo(STAGE4_VIEW_WIDTH, rowY);
+    ctx.stroke();
+}
+
 const scoreRight = panelX + contentWidth;
 const drawSource = (sx, sw, dx, dw) => {
 if (sw <= 0 || dw <= 0 || sx >= stage4Strip.width) return;
@@ -14658,7 +14689,18 @@ ctx.fill();
 }
 function showStaffScoreStage4() {
 stage4StopAnimation();
-$('stage4Controls').style.display = 'none';
+$('stage4Controls').style.display = 'flex';
+$('stage4Controls').style.alignItems = 'center';
+$('stage4Controls').style.gap = '8px';
+$('stage4Controls').style.margin = '6px 0';
+$('stage4Controls').innerHTML = `
+    <label for="stage4RowsSelect">Rows</label>
+    <select id="stage4RowsSelect" onchange="stage4SetRows(this.value)">
+        <option value="1" ${stage4Rows === 1 ? 'selected' : ''}>1</option>
+        <option value="2" ${stage4Rows === 2 ? 'selected' : ''}>2</option>
+        <option value="3" ${stage4Rows === 3 ? 'selected' : ''}>3</option>
+        <option value="4" ${stage4Rows === 4 ? 'selected' : ''}>4</option>
+    </select>`;
 // Render Stage 3 first so all notation, key labels, note labels,
 // fingering, comments, markers, and symbols are carried into Stage 4.
 showStaffScoreStage3();
@@ -14695,6 +14737,19 @@ const strip = document.createElement('canvas');
 strip.width = headerWidth + STAGE4_PAGE_STRIDE * systems;
 strip.height = STAGE4_CROP_HEIGHT;
 const stripCtx = strip.getContext('2d');
+stage4SystemHeaders = [];
+for (let i = 0; i < systems; i++) {
+    const headerCanvas = document.createElement('canvas');
+    headerCanvas.width = headerWidth;
+    headerCanvas.height = STAGE4_CROP_HEIGHT;
+    headerCanvas.getContext('2d').drawImage(
+        source,
+        0, STAGE4_CROP_TOP + i * STAGE4_SYSTEM_HEIGHT,
+        headerWidth, STAGE4_CROP_HEIGHT,
+        0, 0, headerWidth, STAGE4_CROP_HEIGHT
+    );
+    stage4SystemHeaders.push(headerCanvas);
+}
 stripCtx.drawImage(source,
 0, STAGE4_CROP_TOP, headerWidth, STAGE4_CROP_HEIGHT,
 0, 0, headerWidth, STAGE4_CROP_HEIGHT);
@@ -14719,6 +14774,12 @@ stage4Progress = 0;
 stage4ElapsedTicks = 0;
 stage4CursorX = STAGE4_HEADER_WIDTH;
 stage4DrawFrame();
+}
+function stage4SetRows(value) {
+    const nextRows = Math.max(1, Math.min(4, Number(value) || 1));
+    if (nextRows === stage4Rows) return;
+    stage4Rows = nextRows;
+    stage4DrawFrame();
 }
 function stage4SeekToMeasure(measureNumber) {
     if (!stage4Strip) return;
