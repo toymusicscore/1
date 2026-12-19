@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp443
+demp444
 </title>
 <style>
 .fingerInput{
@@ -13890,14 +13890,12 @@ drawTimeSignature(timeSignatureX, trebleY + 1);
 // Show the same time signature on both staves of the grand staff.
 drawTimeSignature(timeSignatureX, bassY + 1);
 // Draw beat guide lines only in Music Reading Mode.
-// Include the first beat position of the following measure
-// at the end of each staff system.
 if (musicReadingMode) {
     ctx.save();
     ctx.strokeStyle = "#888";
     ctx.lineWidth = 1;
 
-    // Beat lines inside the displayed measures.
+    // Draw beat lines inside the displayed measures.
     for (let m = firstMeasure; m < lastMeasure; m++) {
         const measureX =
             noteStartX + (m - firstMeasure) * measureWidth;
@@ -13917,7 +13915,7 @@ if (musicReadingMode) {
         }
     }
 
-    // Add the first-beat guide line of the next measure.
+    // Draw the first-beat line following the last measure.
     const nextMeasureX =
         noteStartX + (lastMeasure - firstMeasure) * measureWidth;
 
