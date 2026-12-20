@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp452
+demp453
 </title>
 <style>
 .fingerInput{
@@ -14682,6 +14682,74 @@ ctx.beginPath();
 ctx.moveTo(panelX, 0);
 ctx.lineTo(panelX, STAGE4_CROP_HEIGHT - 1);
 ctx.stroke();
+// Overlay the notes captured from the electronic piano on the staff.
+// The recording data remains shared with the piano-roll evaluation system.
+function stage4DrawRecordedNotes() {
+    if (!Array.isArray(recordData) || !stage4Layout) return;
+
+    const measureTicks = Math.max(1, Number(stage4Layout.measureTicks) || ticksPerMeasure);
+    const measuresPerSystem = Math.max(1, Number(stage4Layout.measuresPerSystem) || 2);
+    const measureWidth = Number(stage4Layout.measureWidth) || 220;
+    const leftInset = Number(stage4Layout.timeXLeftInset) || 38;
+    const rightInset = Number(stage4Layout.timeXRightInset) || 24;
+    const rightHand = practiceSettings?.handsTrackChannel?.right;
+    const leftHand = practiceSettings?.handsTrackChannel?.left;
+    const notationMode = $("stage3NotationMode")?.value ?? "reading";
+    const readingMode = notationMode === "reading";
+
+    ctx.save();
+    ctx.fillStyle = "#087fbd";
+    ctx.strokeStyle = "#075985";
+    ctx.lineWidth = 2;
+
+    for (const rec of recordData) {
+        const tick = Number(rec.start);
+        const midi = Number(rec.midi);
+        if (!Number.isFinite(tick) || !Number.isFinite(midi)) continue;
+
+        const measureIndex = Math.floor(Math.max(0, tick) / measureTicks);
+        const pageIndex = Math.floor(measureIndex / measuresPerSystem);
+        const measureInPage = measureIndex % measuresPerSystem;
+        const withinMeasure = ((tick % measureTicks) + measureTicks) % measureTicks;
+        const timeX = leftInset + (withinMeasure / measureTicks) *
+            (measureWidth - leftInset - rightInset);
+        const x = STAGE4_HEADER_WIDTH + pageIndex * STAGE4_PAGE_STRIDE +
+            measureInPage * measureWidth + timeX -
+            (STAGE4_HEADER_WIDTH + stage4SourceOffset) + STAGE4_HEADER_WIDTH;
+
+        const drawX = x;
+        if (drawX < STAGE4_HEADER_WIDTH - 8 || drawX > STAGE4_VIEW_WIDTH + 8) continue;
+
+        const segment = (Array.isArray(estimatedKeySegments) ? estimatedKeySegments : [])
+            .find(item => tick >= Number(item.startTick) && tick < Number(item.endTick)) ||
+            (Array.isArray(estimatedKeySegments) ? estimatedKeySegments[0] : null);
+        const spelling = stage3SpellingForStaffNote(midi, segment, rec, scoreData || [], readingMode);
+        if (!spelling) continue;
+
+        const isRight = rightHand && Number(rec.channel) === Number(rightHand.channel);
+        const isLeft = leftHand && Number(rec.channel) === Number(leftHand.channel);
+        const isTreble = isRight ? true : isLeft ? false : midi >= 60;
+        const baseY = isTreble ? 126 : 252;
+        const referenceStep = isTreble ? (5 * 7 + 3) : (3 * 7 + 5);
+        const noteY = baseY - (spelling.staffStep - referenceStep) * 5 - STAGE4_CROP_TOP;
+
+        const stop = Number(rec.stop);
+        const durationTicks = Number.isFinite(stop) && stop > tick ? stop - tick : 24;
+        const durationPx = Math.max(9, Math.min(36, durationTicks / measureTicks * measureWidth));
+
+        ctx.beginPath();
+        ctx.ellipse(drawX, noteY, 5.5, 4, -0.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(drawX + 4, noteY);
+        ctx.lineTo(drawX + durationPx, noteY);
+        ctx.stroke();
+    }
+    ctx.restore();
+}
+
+stage4DrawRecordedNotes();
+
 // The red playhead follows the first-beat position.
 stage4CursorX =
     panelX + STAGE4_FIRST_BEAT_OFFSET + progress;
