@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp451
+demp452
 </title>
 <style>
 .fingerInput{
@@ -2725,6 +2725,10 @@ isPlaying = false;
 function stopRecording(){
 recordStopTime = Date.now();
 isRecording = false;
+// Stop the Stage 4 cursor together with the shared MIDI recording.
+if (practiceSettings.viewSelect === VIEW.STAGE4) {
+    stage4StopAnimation();
+}
 for(const key in activeNotes){
 delete activeNotes[key];
 }
@@ -2767,18 +2771,46 @@ pedalState = false;
 enablePlaybackSound = false;
 }
 async function startRecording(){
+if (isRecording) return;
 recordStartTime = Date.now();
 initRecording();
 showSelectedView();
 await audioContext.resume();
 await startCountdown();
-initPlayback();
+
+const staffView =
+    practiceSettings.viewSelect === VIEW.STAGE3 ||
+    practiceSettings.viewSelect === VIEW.STAGE4;
+
+// Stage 3/4 keep their staff renderer visible while the same MIDI
+// recording and analysis data are collected in the background.
 setPlaybackTarget(
-lineScore,
-getCurrentScoreData()
+    staffView ? function () {} : lineScore,
+    getCurrentScoreData()
 );
+
+// Redraw after the countdown so its number does not remain over the score.
+if (practiceSettings.viewSelect === VIEW.STAGE3) {
+    showStaffScoreStage3();
+} else if (practiceSettings.viewSelect === VIEW.STAGE4) {
+    stage4DrawFrame();
+}
+
+initPlayback();
 isPlaying = true;
 enablePlaybackSound = false;
+
+// Stage 4 uses its own scrolling staff cursor. Start it at the same
+// playback position as the MIDI recording loop.
+if (practiceSettings.viewSelect === VIEW.STAGE4) {
+    const measuresPerSystem = Math.max(1, Number(stage4Layout?.measuresPerSystem) || 2);
+    const pageTicks = measuresPerSystem * ticksPerMeasure;
+    const pageStartTick = Math.floor(pauseTick / pageTicks) * pageTicks;
+    stage4ElapsedTicks = Math.max(0, pauseTick - pageStartTick);
+    stage4Running = true;
+    stage4LastFrame = 0;
+    stage4AnimationId = requestAnimationFrame(stage4Animate);
+}
 loopPlayback();
 }
 async function startCountdown(){
@@ -7852,8 +7884,18 @@ return stats;
 }
 function jumpToMeasure(measure){
 highlightMeasure = measure;
-showMain();
 setVal("x_targetMeasure", measure);
+
+// Keep the current notation view when following a ranking entry.
+if (practiceSettings.viewSelect === VIEW.STAGE4) {
+    stage4SeekToMeasure(measure);
+    return;
+}
+if (practiceSettings.viewSelect === VIEW.STAGE3) {
+    showStaffScoreStage3();
+    return;
+}
+showMain();
 updateMeasurePosition();
 }
 function showPracticeRanking(){
@@ -14875,7 +14917,8 @@ function stage4Animate(timestamp) {
 }
 function stage4Pause() {
 // Stop both the Stage 4 scrolling cursor and the shared playback loop.
-// The two animations use separate requestAnimationFrame loops.
+// A pause during recording must also close the current MIDI note events.
+if (isRecording) stopRecording();
 stage4StopAnimation();
 stopPlayback();
 if (rafId !== null) {
