@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp455
+demp456
 </title>
 <style>
 .fingerInput{
@@ -14738,10 +14738,15 @@ function stage4DrawRecordedNotes() {
         const measureIndex = Math.floor(Math.max(0, tick) / measureTicks);
         const pageIndex = Math.floor(measureIndex / measuresPerSystem);
 
-        // Once a system has scrolled away, do not redraw its old keystrokes
-        // over the newly displayed system. Keep recordData intact for analysis.
-        const currentPageIndex = Math.round(stage4SourceOffset / STAGE4_PAGE_STRIDE);
-        if (pageIndex < currentPageIndex) continue;
+        // Match the score's moving window exactly: keystrokes disappear when
+        // their onset has moved left beyond the played-score region.
+        // Keep recordData intact for the graph and practice history.
+        const sourceX = STAGE4_HEADER_WIDTH + pageIndex * STAGE4_PAGE_STRIDE +
+            (measureIndex % measuresPerSystem) * measureWidth +
+            leftInset + ((Math.max(0, tick) - measureIndex * measureTicks) / measureTicks) *
+            (measureWidth - leftInset - rightInset);
+        const playedSourceStartX = playheadSourceX - playedSourceWidth;
+        if (sourceX < playedSourceStartX) continue;
 
         const drawX = recordedTickToScreenX(tick);
         if (drawX < STAGE4_HEADER_WIDTH - 8 || drawX > STAGE4_VIEW_WIDTH + 8) continue;
