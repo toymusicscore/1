@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp458
+demp459
 </title>
 <style>
 .fingerInput{
@@ -202,8 +202,8 @@ value="🔴"
 onclick="startRecording()">
 <input
 type="button"
-value="💾"
-onclick="saveRecord()">
+value="💾 Save MIDI"
+onclick="saveMidi()">
 <input
 type="button"
 id="performanceGraphButton"
@@ -2732,6 +2732,7 @@ cancelAnimationFrame(rafId);
 isPlaying = false;
 }
 function stopRecording(){
+if (!isRecording) return;
 recordStopTime = Date.now();
 isRecording = false;
 // Stop the Stage 4 cursor together with the shared MIDI recording.
@@ -2742,6 +2743,8 @@ for(const key in activeNotes){
 delete activeNotes[key];
 }
 stopRecord();
+// Automatically store the completed practice session in local history.
+saveRecord();
 }
 function updateRecordButton(){
 const btn = $("btnToggleRecordView");
@@ -2771,6 +2774,7 @@ showSelectedView();
 //
 let recordStartTime;
 let recordStopTime;
+let recordSaved = false;
 function initRecording(){
 recordData = [];
 pedalData = [];
@@ -2782,6 +2786,8 @@ enablePlaybackSound = false;
 async function startRecording(){
 if (isRecording) return;
 recordStartTime = Date.now();
+recordStopTime = null;
+recordSaved = false;
 initRecording();
 showSelectedView();
 if (practiceSettings.viewSelect === VIEW.STAGE4) {
@@ -7972,9 +7978,10 @@ showPage(PAGE.HTML);
 // Save Record
 //
 function saveRecord(){
-if (!recordData || recordData.length === 0) {
-alert("No record data");
-return;
+// One automatic history entry per recording session.
+if (recordSaved) return false;
+if (!recordData || recordData.length === 0 || recordStartTime == null || recordStopTime == null) {
+return false;
 }
 let history =
 JSON.parse(localStorage.getItem(PRACTICE_KEY)) || [];
@@ -8011,7 +8018,8 @@ localStorage.setItem(
 PRACTICE_KEY,
 JSON.stringify(history)
 );
-saveMidi();
+recordSaved = true;
+return true;
 }
 function clearHistory(){
 localStorage.clear();
