@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp453
+demp454
 </title>
 <style>
 .fingerInput{
@@ -2775,6 +2775,9 @@ if (isRecording) return;
 recordStartTime = Date.now();
 initRecording();
 showSelectedView();
+if (practiceSettings.viewSelect === VIEW.STAGE4) {
+    syncStage4BpmFromSharedControl();
+}
 await audioContext.resume();
 await startCountdown();
 
@@ -3189,16 +3192,22 @@ stage4Pause();
 pauseButton();
 }
 }
-function sharedPlaybackBpmChanged() {
-const bpm = Math.round(Number($("sharedPlaybackBpm").value));
-if (!Number.isFinite(bpm) || bpm <= 0) {
-setVal("sharedPlaybackBpm", practiceSettings.playbackBpm);
-return;
+function syncStage4BpmFromSharedControl() {
+    const inputBpm = Math.round(Number($("sharedPlaybackBpm").value));
+    const bpm = Number.isFinite(inputBpm) && inputBpm > 0
+        ? inputBpm
+        : Math.max(1, Math.round(Number(practiceSettings.playbackBpm) || 18));
+
+    // Keep the shared UI, the legacy playback clock, and saved settings
+    // on exactly the same BPM value before Stage 4 starts.
+    setVal("sharedPlaybackBpm", bpm);
+    setVal("x_bpm", bpm);
+    practiceSettings.playbackBpm = bpm;
+    saveSettings();
+    return bpm;
 }
-setVal("sharedPlaybackBpm", bpm);
-setVal("x_bpm", bpm);
-practiceSettings.playbackBpm = bpm;
-saveSettings();
+function sharedPlaybackBpmChanged() {
+    syncStage4BpmFromSharedControl();
 }
 async function playScore(){
 if (isPlaying) return;
@@ -14896,6 +14905,9 @@ function stage4SeekToMeasure(measureNumber) {
 async function stage4Start() {
 if (stage4Running || stage4Starting) return;
 if (!stage4Strip) showStaffScoreStage4();
+// Read the BPM from the visible shared control and synchronize the
+// legacy clock used by note recording/playback before the countdown.
+syncStage4BpmFromSharedControl();
 stage4Starting = true;
 try {
 await startCountdown();
@@ -14921,7 +14933,7 @@ function stage4Animate(timestamp) {
 
         const bpm = Math.max(
             1,
-            Number($('x_bpm').value) || 18
+            Number($('sharedPlaybackBpm').value) || 18
         );
 
         const measuresPerSystem =
