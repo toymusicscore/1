@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp456
+demp457
 </title>
 <style>
 .fingerInput{
@@ -14059,18 +14059,23 @@ const hands = onsetHands.get(tick);
 if (item.isTreble) hands.treble = true;
 else hands.bass = true;
 }
-ctx.save();
-ctx.strokeStyle = "#666";
-ctx.lineWidth = 1;
-ctx.setLineDash([2, 3]);
-for (const hands of onsetHands.values()) {
-if (!hands.treble || !hands.bass) continue;
-ctx.beginPath();
-ctx.moveTo(hands.x, trebleY + 4 * lineGap + 5);
-ctx.lineTo(hands.x, bassY - 5);
-ctx.stroke();
+// The right/left-hand correspondence guide is intended only for
+// Music Reading Mode. Standard Mode keeps the conventional grand-staff
+// appearance without these inter-staff dotted connectors.
+if (musicReadingMode) {
+    ctx.save();
+    ctx.strokeStyle = "#666";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 3]);
+    for (const hands of onsetHands.values()) {
+        if (!hands.treble || !hands.bass) continue;
+        ctx.beginPath();
+        ctx.moveTo(hands.x, trebleY + 4 * lineGap + 5);
+        ctx.lineTo(hands.x, bassY - 5);
+        ctx.stroke();
+    }
+    ctx.restore();
 }
-ctx.restore();
 // Calculate the beat unit before assigning stem directions so the
 // direction decision and beam grouping use exactly the same beat map.
 const stemBeatNumerator = Math.max(1, Number(beatsPerMeasure) || 4);
