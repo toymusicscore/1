@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp460
+demp461
 </title>
 <style>
 .fingerInput{
@@ -8090,6 +8090,12 @@ function showPracticeProgressGraph(){
         const yScore=v=>T+PH-Math.max(0,Math.min(100,v))/100*PH;
         const bpmPoints=history.map((r,i)=>`${xAt(i).toFixed(1)},${yBpm(Number(r.meta.bpm)).toFixed(1)}`).join(" ");
         const scorePoints=history.map((r,i)=>`${xAt(i).toFixed(1)},${yScore(Number(r.score.overall)).toFixed(1)}`).join(" ");
+        // Keep the original session index on the X axis; skip sessions without pitch data.
+        const pitchPoints=history.map((r,i)=>
+            r?.score?.pitch != null && Number.isFinite(Number(r.score.pitch))
+                ? `${xAt(i).toFixed(1)},${yScore(Number(r.score.pitch)).toFixed(1)}`
+                : null
+        ).filter(Boolean).join(" ");
         let svg=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Practice progress graph" style="width:100%;max-width:1100px;height:auto;display:block;margin:auto;background:#fff">`;
         for(let i=0;i<=5;i++){
             const y=T+PH*i/5, bpmTick=bpmMax-(bpmMax-bpmMin)*i/5, scoreTick=100-20*i;
@@ -8111,7 +8117,7 @@ function showPracticeProgressGraph(){
             const x=xAt(i), y1=yBpm(Number(r.meta.bpm)), y2=yScore(Number(r.score.overall));
             svg+=`<circle cx="${x}" cy="${y1}" r="6" fill="#1976d2"><title>${Number(r.meta.bpm)} BPM</title></circle>`;
             svg+=`<circle cx="${x}" cy="${y2}" r="6" fill="#e67e22"><title>Overall Score ${Number(r.score.overall)}%</title></circle>`;
-            if(Number.isFinite(Number(r?.score?.pitch))){
+            if(r?.score?.pitch != null && Number.isFinite(Number(r.score.pitch))){
                 const yp=yScore(Number(r.score.pitch));
                 svg+=`<circle cx="${x}" cy="${yp}" r="6" fill="#2e9d50"><title>Pitch Score ${Number(r.score.pitch)}%</title></circle>`;
             }
