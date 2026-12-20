@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp461
+demp462
 </title>
 <style>
 .fingerInput{
@@ -14806,10 +14806,11 @@ function stage4DrawRecordedNotes() {
     const leftHand = practiceSettings?.handsTrackChannel?.left;
     const notationMode = $("stage3NotationMode")?.value ?? "reading";
     const readingMode = notationMode === "reading";
+    const currentPageIndex = Math.round(stage4SourceOffset / STAGE4_PAGE_STRIDE);
 
-    // Convert an absolute MIDI tick to the same continuous staff coordinate
-    // used by the Stage 4 score strip, including measure and system spacing.
-    function recordedTickToScreenX(value) {
+    // The first row scrolls with the playhead. Lower rows are fixed previews
+    // of the following systems, so each recording note is drawn on its own row.
+    function recordedTickPosition(value) {
         const safeTick = Math.max(0, Number(value) || 0);
         const measureIndex = Math.floor(safeTick / measureTicks);
         const pageIndex = Math.floor(measureIndex / measuresPerSystem);
@@ -14817,16 +14818,10 @@ function stage4DrawRecordedNotes() {
         const withinMeasure = safeTick - measureIndex * measureTicks;
         const timeX = leftInset + (withinMeasure / measureTicks) *
             (measureWidth - leftInset - rightInset);
-        return STAGE4_HEADER_WIDTH + pageIndex * STAGE4_PAGE_STRIDE +
-            measureInPage * measureWidth + timeX - stage4SourceOffset;
+        return { pageIndex, measureInPage, timeX };
     }
 
     ctx.save();
-    // Recorded notes belong only to the moving score area, not the fixed header.
-    ctx.beginPath();
-    ctx.rect(STAGE4_HEADER_WIDTH, 0,
-        Math.max(0, STAGE4_VIEW_WIDTH - STAGE4_HEADER_WIDTH), STAGE4_CROP_HEIGHT);
-    ctx.clip();
     ctx.fillStyle = "#087fbd";
     ctx.strokeStyle = "#075985";
     ctx.lineWidth = 2;
@@ -14836,21 +14831,25 @@ function stage4DrawRecordedNotes() {
         const midi = Number(rec.midi);
         if (!Number.isFinite(tick) || !Number.isFinite(midi)) continue;
 
-        const measureIndex = Math.floor(Math.max(0, tick) / measureTicks);
-        const pageIndex = Math.floor(measureIndex / measuresPerSystem);
+        const pos = recordedTickPosition(tick);
+        const rowIndex = pos.pageIndex - currentPageIndex;
+        if (rowIndex < 0 || rowIndex >= stage4Rows) continue;
 
-        // Match the score's moving window exactly: keystrokes disappear when
-        // their onset has moved left beyond the played-score region.
-        // Keep recordData intact for the graph and practice history.
-        const sourceX = STAGE4_HEADER_WIDTH + pageIndex * STAGE4_PAGE_STRIDE +
-            (measureIndex % measuresPerSystem) * measureWidth +
-            leftInset + ((Math.max(0, tick) - measureIndex * measureTicks) / measureTicks) *
-            (measureWidth - leftInset - rightInset);
-        const playedSourceStartX = playheadSourceX - playedSourceWidth;
-        if (sourceX < playedSourceStartX) continue;
-
-        const drawX = recordedTickToScreenX(tick);
-        if (drawX < STAGE4_HEADER_WIDTH - 8 || drawX > STAGE4_VIEW_WIDTH + 8) continue;
+        let drawX;
+        if (rowIndex === 0) {
+            // Preserve the existing moving-row position and hide notes that
+            // have already scrolled out of the played-score window.
+            const sourceX = STAGE4_HEADER_WIDTH + pos.pageIndex * STAGE4_PAGE_STRIDE +
+                pos.measureInPage * measureWidth + pos.timeX;
+            const playedSourceStartX = playheadSourceX - playedSourceWidth;
+            if (sourceX < playedSourceStartX) continue;
+            drawX = sourceX - stage4SourceOffset;
+            if (drawX < STAGE4_HEADER_WIDTH - 8 || drawX > STAGE4_VIEW_WIDTH + 8) continue;
+        } else {
+            // Preview rows start at the beginning of their own system.
+            drawX = STAGE4_HEADER_WIDTH + pos.measureInPage * measureWidth + pos.timeX;
+            if (drawX < STAGE4_HEADER_WIDTH - 8 || drawX > STAGE4_VIEW_WIDTH + 8) continue;
+        }
 
         const segment = (Array.isArray(estimatedKeySegments) ? estimatedKeySegments : [])
             .find(item => tick >= Number(item.startTick) && tick < Number(item.endTick)) ||
@@ -14863,15 +14862,28 @@ function stage4DrawRecordedNotes() {
         const isTreble = isRight ? true : isLeft ? false : midi >= 60;
         const baseY = isTreble ? 126 : 252;
         const referenceStep = isTreble ? (5 * 7 + 3) : (3 * 7 + 5);
-        const noteY = baseY - (spelling.staffStep - referenceStep) * 5 - STAGE4_CROP_TOP;
+        const noteY = baseY - (spelling.staffStep - referenceStep) * 5 - STAGE4_CROP_TOP +
+            rowIndex * STAGE4_CROP_HEIGHT;
 
-        // Use the actual Note Off tick and the same tick-to-x mapping for
-        // both ends. This avoids the previous fixed 36px duration cap and
-        // keeps durations correct across beat, measure, and system borders.
         const stop = Number(rec.stop);
         const endTick = Number.isFinite(stop) && stop > tick ? stop : tick + 1;
-        const endX = recordedTickToScreenX(endTick);
+        const endPos = recordedTickPosition(endTick);
+        let endX;
+        if (rowIndex === 0) {
+            endX = STAGE4_HEADER_WIDTH + endPos.pageIndex * STAGE4_PAGE_STRIDE +
+                endPos.measureInPage * measureWidth + endPos.timeX - stage4SourceOffset;
+        } else if (endPos.pageIndex === pos.pageIndex) {
+            endX = STAGE4_HEADER_WIDTH + endPos.measureInPage * measureWidth + endPos.timeX;
+        } else {
+            // Clip a note that continues beyond this system at its right edge.
+            endX = STAGE4_RIGHT_EDGE;
+        }
 
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(STAGE4_HEADER_WIDTH, rowIndex * STAGE4_CROP_HEIGHT,
+            Math.max(0, STAGE4_VIEW_WIDTH - STAGE4_HEADER_WIDTH), STAGE4_CROP_HEIGHT);
+        ctx.clip();
         ctx.beginPath();
         ctx.ellipse(drawX, noteY, 5.5, 4, -0.25, 0, Math.PI * 2);
         ctx.fill();
@@ -14881,10 +14893,10 @@ function stage4DrawRecordedNotes() {
             ctx.lineTo(endX, noteY);
             ctx.stroke();
         }
+        ctx.restore();
     }
     ctx.restore();
 }
-
 stage4DrawRecordedNotes();
 
 // The red playhead follows the first-beat position.
