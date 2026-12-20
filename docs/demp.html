@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp457
+demp458
 </title>
 <style>
 .fingerInput{
@@ -1031,6 +1031,11 @@ type="button"
 id="practiceHistoryButton"
 value="🕘 Practice History">
 <br><br>
+<input
+ type="button"
+ id="practiceProgressGraphButton"
+ value="📊 Practice Progress Graph">
+<br><br>
 <input type="button"
 id="clearHistoryButton"
 value="🗑 Clear History">
@@ -1042,6 +1047,10 @@ closeMenuWindow();
 };
 $("practiceHistoryButton").onclick = function(){
 showPracticeHistory();
+closeMenuWindow();
+};
+$("practiceProgressGraphButton").onclick = function(){
+showPracticeProgressGraph();
 closeMenuWindow();
 };
 $("clearHistoryButton").onclick = function(){
@@ -8040,6 +8049,71 @@ html += "</table>";
 html ="<h1 style='text-align:center'>Practice History</h1>" + html;
 $("htmlArea").innerHTML = html;
 showPage(PAGE.HTML);
+}
+
+// Compare BPM and overall score across saved practice sessions.
+// BPM uses the left Y axis; overall score (0-100) uses the right Y axis.
+function showPracticeProgressGraph(){
+    const history = loadPracticeHistory()
+        .filter(r => Number.isFinite(Number(r?.meta?.dateStart)) &&
+                     Number.isFinite(Number(r?.meta?.bpm)) &&
+                     Number.isFinite(Number(r?.score?.overall)))
+        .slice()
+        .sort((a, b) => Number(a.meta.dateStart) - Number(b.meta.dateStart));
+
+    let html = "<h1 style='text-align:center'>Practice Progress</h1>";
+    html += "<div style='display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:12px'>";
+    html += "<span style='color:#1976d2;font-weight:bold'>● BPM (left axis)</span>";
+    html += "<span style='color:#e67e22;font-weight:bold'>● Score (right axis)</span></div>";
+
+    if (history.length === 0) {
+        html += "<p style='text-align:center'>No practice history is available yet.</p>";
+    } else {
+        const W=1100, H=570, L=85, R=85, T=55, B=115;
+        const PW=W-L-R, PH=H-T-B;
+        const bpms=history.map(r=>Number(r.meta.bpm));
+        let bpmMin=Math.floor(Math.min(...bpms)/10)*10;
+        let bpmMax=Math.ceil(Math.max(...bpms)/10)*10;
+        if (bpmMin===bpmMax) { bpmMin-=10; bpmMax+=10; }
+        if (bpmMax-bpmMin<40) { bpmMin-=10; bpmMax+=10; }
+        const xAt=i=>L+(history.length===1?PW/2:i*PW/(history.length-1));
+        const yBpm=v=>T+PH-(v-bpmMin)/(bpmMax-bpmMin)*PH;
+        const yScore=v=>T+PH-Math.max(0,Math.min(100,v))/100*PH;
+        const bpmPoints=history.map((r,i)=>`${xAt(i).toFixed(1)},${yBpm(Number(r.meta.bpm)).toFixed(1)}`).join(" ");
+        const scorePoints=history.map((r,i)=>`${xAt(i).toFixed(1)},${yScore(Number(r.score.overall)).toFixed(1)}`).join(" ");
+        let svg=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Practice progress graph" style="width:100%;max-width:1100px;height:auto;display:block;margin:auto;background:#fff">`;
+        for(let i=0;i<=5;i++){
+            const y=T+PH*i/5, bpmTick=bpmMax-(bpmMax-bpmMin)*i/5, scoreTick=100-20*i;
+            svg+=`<line x1="${L}" y1="${y}" x2="${W-R}" y2="${y}" stroke="#ddd"/>`;
+            svg+=`<text x="${L-12}" y="${y+5}" text-anchor="end" font-size="17" fill="#1976d2">${Math.round(bpmTick)}</text>`;
+            svg+=`<text x="${W-R+12}" y="${y+5}" font-size="17" fill="#e67e22">${scoreTick}</text>`;
+        }
+        svg+=`<line x1="${L}" y1="${T}" x2="${L}" y2="${T+PH}" stroke="#555"/>`;
+        svg+=`<line x1="${W-R}" y1="${T}" x2="${W-R}" y2="${T+PH}" stroke="#555"/>`;
+        svg+=`<line x1="${L}" y1="${T+PH}" x2="${W-R}" y2="${T+PH}" stroke="#555"/>`;
+        svg+=`<text x="${L}" y="28" font-size="19" fill="#1976d2">BPM</text>`;
+        svg+=`<text x="${W-R}" y="28" text-anchor="end" font-size="19" fill="#e67e22">Score (%)</text>`;
+        svg+=`<polyline points="${bpmPoints}" fill="none" stroke="#1976d2" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>`;
+        svg+=`<polyline points="${scorePoints}" fill="none" stroke="#e67e22" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>`;
+        history.forEach((r,i)=>{
+            const x=xAt(i), y1=yBpm(Number(r.meta.bpm)), y2=yScore(Number(r.score.overall));
+            svg+=`<circle cx="${x}" cy="${y1}" r="6" fill="#1976d2"><title>${Number(r.meta.bpm)} BPM</title></circle>`;
+            svg+=`<circle cx="${x}" cy="${y2}" r="6" fill="#e67e22"><title>Score ${Number(r.score.overall)}%</title></circle>`;
+        });
+        const labelStep=Math.max(1,Math.ceil(history.length/8));
+        history.forEach((r,i)=>{
+            if(i%labelStep!==0 && i!==history.length-1) return;
+            const d=new Date(Number(r.meta.dateStart));
+            const label=`${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+            svg+=`<text x="${xAt(i)}" y="${T+PH+25}" text-anchor="end" font-size="15" fill="#333" transform="rotate(-35 ${xAt(i)} ${T+PH+25})">${label}</text>`;
+        });
+        svg+=`<text x="${W/2}" y="${H-8}" text-anchor="middle" font-size="18" fill="#333">Practice start time</text></svg>`;
+        html+=`<div style='width:100%;overflow-x:auto'>${svg}</div>`;
+        html+=`<p style='text-align:center;font-size:16px'>Sessions: ${history.length}　|　Score: overall accuracy</p>`;
+    }
+    html+="<div style='text-align:center;margin:20px'><button onclick='showPracticeHistory()'>🕘 Practice History</button></div>";
+    $("htmlArea").innerHTML=html;
+    showPage(PAGE.HTML);
 }
 //
 // Get Midi Sound
