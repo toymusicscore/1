@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp454
+demp455
 </title>
 <style>
 .fingerInput{
@@ -14706,7 +14706,26 @@ function stage4DrawRecordedNotes() {
     const notationMode = $("stage3NotationMode")?.value ?? "reading";
     const readingMode = notationMode === "reading";
 
+    // Convert an absolute MIDI tick to the same continuous staff coordinate
+    // used by the Stage 4 score strip, including measure and system spacing.
+    function recordedTickToScreenX(value) {
+        const safeTick = Math.max(0, Number(value) || 0);
+        const measureIndex = Math.floor(safeTick / measureTicks);
+        const pageIndex = Math.floor(measureIndex / measuresPerSystem);
+        const measureInPage = measureIndex % measuresPerSystem;
+        const withinMeasure = safeTick - measureIndex * measureTicks;
+        const timeX = leftInset + (withinMeasure / measureTicks) *
+            (measureWidth - leftInset - rightInset);
+        return STAGE4_HEADER_WIDTH + pageIndex * STAGE4_PAGE_STRIDE +
+            measureInPage * measureWidth + timeX - stage4SourceOffset;
+    }
+
     ctx.save();
+    // Recorded notes belong only to the moving score area, not the fixed header.
+    ctx.beginPath();
+    ctx.rect(STAGE4_HEADER_WIDTH, 0,
+        Math.max(0, STAGE4_VIEW_WIDTH - STAGE4_HEADER_WIDTH), STAGE4_CROP_HEIGHT);
+    ctx.clip();
     ctx.fillStyle = "#087fbd";
     ctx.strokeStyle = "#075985";
     ctx.lineWidth = 2;
@@ -14718,15 +14737,13 @@ function stage4DrawRecordedNotes() {
 
         const measureIndex = Math.floor(Math.max(0, tick) / measureTicks);
         const pageIndex = Math.floor(measureIndex / measuresPerSystem);
-        const measureInPage = measureIndex % measuresPerSystem;
-        const withinMeasure = ((tick % measureTicks) + measureTicks) % measureTicks;
-        const timeX = leftInset + (withinMeasure / measureTicks) *
-            (measureWidth - leftInset - rightInset);
-        const x = STAGE4_HEADER_WIDTH + pageIndex * STAGE4_PAGE_STRIDE +
-            measureInPage * measureWidth + timeX -
-            (STAGE4_HEADER_WIDTH + stage4SourceOffset) + STAGE4_HEADER_WIDTH;
 
-        const drawX = x;
+        // Once a system has scrolled away, do not redraw its old keystrokes
+        // over the newly displayed system. Keep recordData intact for analysis.
+        const currentPageIndex = Math.round(stage4SourceOffset / STAGE4_PAGE_STRIDE);
+        if (pageIndex < currentPageIndex) continue;
+
+        const drawX = recordedTickToScreenX(tick);
         if (drawX < STAGE4_HEADER_WIDTH - 8 || drawX > STAGE4_VIEW_WIDTH + 8) continue;
 
         const segment = (Array.isArray(estimatedKeySegments) ? estimatedKeySegments : [])
@@ -14742,17 +14759,22 @@ function stage4DrawRecordedNotes() {
         const referenceStep = isTreble ? (5 * 7 + 3) : (3 * 7 + 5);
         const noteY = baseY - (spelling.staffStep - referenceStep) * 5 - STAGE4_CROP_TOP;
 
+        // Use the actual Note Off tick and the same tick-to-x mapping for
+        // both ends. This avoids the previous fixed 36px duration cap and
+        // keeps durations correct across beat, measure, and system borders.
         const stop = Number(rec.stop);
-        const durationTicks = Number.isFinite(stop) && stop > tick ? stop - tick : 24;
-        const durationPx = Math.max(9, Math.min(36, durationTicks / measureTicks * measureWidth));
+        const endTick = Number.isFinite(stop) && stop > tick ? stop : tick + 1;
+        const endX = recordedTickToScreenX(endTick);
 
         ctx.beginPath();
         ctx.ellipse(drawX, noteY, 5.5, 4, -0.25, 0, Math.PI * 2);
         ctx.fill();
-        ctx.beginPath();
-        ctx.moveTo(drawX + 4, noteY);
-        ctx.lineTo(drawX + durationPx, noteY);
-        ctx.stroke();
+        if (endX > drawX + 4) {
+            ctx.beginPath();
+            ctx.moveTo(drawX + 4, noteY);
+            ctx.lineTo(endX, noteY);
+            ctx.stroke();
+        }
     }
     ctx.restore();
 }
