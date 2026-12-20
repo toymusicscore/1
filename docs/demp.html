@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp459
+demp460
 </title>
 <style>
 .fingerInput{
@@ -8059,8 +8059,8 @@ $("htmlArea").innerHTML = html;
 showPage(PAGE.HTML);
 }
 
-// Compare BPM and overall score across saved practice sessions.
-// BPM uses the left Y axis; overall score (0-100) uses the right Y axis.
+// Compare BPM, overall score, and pitch score across saved practice sessions.
+// BPM uses the left Y axis; both score series (0-100) use the right Y axis.
 function showPracticeProgressGraph(){
     const history = loadPracticeHistory()
         .filter(r => Number.isFinite(Number(r?.meta?.dateStart)) &&
@@ -8072,7 +8072,8 @@ function showPracticeProgressGraph(){
     let html = "<h1 style='text-align:center'>Practice Progress</h1>";
     html += "<div style='display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:12px'>";
     html += "<span style='color:#1976d2;font-weight:bold'>● BPM (left axis)</span>";
-    html += "<span style='color:#e67e22;font-weight:bold'>● Score (right axis)</span></div>";
+    html += "<span style='color:#e67e22;font-weight:bold'>● Overall Score (right axis)</span>";
+    html += "<span style='color:#2e9d50;font-weight:bold'>● Pitch Score (right axis)</span></div>";
 
     if (history.length === 0) {
         html += "<p style='text-align:center'>No practice history is available yet.</p>";
@@ -8103,10 +8104,17 @@ function showPracticeProgressGraph(){
         svg+=`<text x="${W-R}" y="28" text-anchor="end" font-size="19" fill="#e67e22">Score (%)</text>`;
         svg+=`<polyline points="${bpmPoints}" fill="none" stroke="#1976d2" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>`;
         svg+=`<polyline points="${scorePoints}" fill="none" stroke="#e67e22" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>`;
+        if(pitchPoints){
+            svg+=`<polyline points="${pitchPoints}" fill="none" stroke="#2e9d50" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>`;
+        }
         history.forEach((r,i)=>{
             const x=xAt(i), y1=yBpm(Number(r.meta.bpm)), y2=yScore(Number(r.score.overall));
             svg+=`<circle cx="${x}" cy="${y1}" r="6" fill="#1976d2"><title>${Number(r.meta.bpm)} BPM</title></circle>`;
-            svg+=`<circle cx="${x}" cy="${y2}" r="6" fill="#e67e22"><title>Score ${Number(r.score.overall)}%</title></circle>`;
+            svg+=`<circle cx="${x}" cy="${y2}" r="6" fill="#e67e22"><title>Overall Score ${Number(r.score.overall)}%</title></circle>`;
+            if(Number.isFinite(Number(r?.score?.pitch))){
+                const yp=yScore(Number(r.score.pitch));
+                svg+=`<circle cx="${x}" cy="${yp}" r="6" fill="#2e9d50"><title>Pitch Score ${Number(r.score.pitch)}%</title></circle>`;
+            }
         });
         const labelStep=Math.max(1,Math.ceil(history.length/8));
         history.forEach((r,i)=>{
@@ -8117,7 +8125,7 @@ function showPracticeProgressGraph(){
         });
         svg+=`<text x="${W/2}" y="${H-8}" text-anchor="middle" font-size="18" fill="#333">Practice start time</text></svg>`;
         html+=`<div style='width:100%;overflow-x:auto'>${svg}</div>`;
-        html+=`<p style='text-align:center;font-size:16px'>Sessions: ${history.length}　|　Score: overall accuracy</p>`;
+        html+=`<p style='text-align:center;font-size:16px'>Sessions: ${history.length}　|　Scores: overall accuracy and pitch accuracy</p>`;
     }
     html+="<div style='text-align:center;margin:20px'><button onclick='showPracticeHistory()'>🕘 Practice History</button></div>";
     $("htmlArea").innerHTML=html;
