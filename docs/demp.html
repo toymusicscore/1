@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp462
+demp463
 </title>
 <style>
 .fingerInput{
@@ -165,6 +165,7 @@ display:none;
 <option value="20"> CSV 8 </option>
 <option value="21"> CSV 9 </option>
 <option value="22"> CSV 10 </option>
+<option value="23"> Movable Do </option>
 </select>
 <select id="hands" name="hands" onchange="onSettingsChange()">
 <option value="0" selected> ✋🤚</option>
@@ -3403,6 +3404,28 @@ if (sharpKeys.includes(baseKeyName)) return "sharp";
 // Default
 return "sharp";
 }
+// Convert a sounding pitch to movable-Do syllables using the key
+// estimated for the segment containing this note.
+// Major: tonic = Do. Minor: tonic = La (natural-minor reference).
+function getMovableDoLabel(midi, segment){
+if (!segment || !Number.isFinite(Number(segment.rootPc)) || !segment.estKey) {
+return "";
+}
+const rootPc = ((Number(segment.rootPc) % 12) + 12) % 12;
+const pc = ((Number(midi) % 12) + 12) % 12;
+const interval = (pc - rootPc + 12) % 12;
+const keyName = String(segment.estKey).replace(/\([NHM]\)$/, "");
+const isMinor = /m$/.test(keyName) && !/M$/.test(keyName);
+const majorSyllables = [
+"Do", "Di/Ra", "Re", "Ri/Me", "Mi", "Fa",
+"Fi/Se", "Sol", "Si/Le", "La", "Li/Te", "Ti"
+];
+const minorSyllables = [
+"La", "Li", "Ti", "Do", "Di", "Re",
+"Ri", "Mi", "Fa", "Fi", "Sol", "Si"
+];
+return (isMinor ? minorSyllables : majorSyllables)[interval];
+}
 function getLabel(midi, n_id, songId, startTick, noteOverride = null){
 const estimatedSegment = estimatedKeySegments.find(segment =>
 startTick >= segment.startTick &&
@@ -3432,6 +3455,8 @@ nl = spelling.alteration < 0 ? drmf1[pc] : drms1[pc];
 nl = spelling.name || (spelling.letter +
 (spelling.alteration < 0 ? "b" : spelling.alteration > 0 ? "#" : ""));
 }
+}else if (practiceSettings.noteTextType === 23){
+nl = getMovableDoLabel(midi, estimatedSegment);
 }else if (practiceSettings.noteTextType === 3){
 nl = (midi % 12).toString(12);
 }else if (practiceSettings.noteTextType === 4){
