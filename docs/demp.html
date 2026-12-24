@@ -165,7 +165,8 @@ display:none;
 <option value="20"> CSV 8 </option>
 <option value="21"> CSV 9 </option>
 <option value="22"> CSV 10 </option>
-<option value="23"> Movable Do </option>
+<option value="23"> Movable Do (Minor = La) </option>
+<option value="24"> Movable Do (Minor = Do) </option>
 </select>
 <select id="hands" name="hands" onchange="onSettingsChange()">
 <option value="0" selected> ✋🤚</option>
@@ -3406,8 +3407,9 @@ return "sharp";
 }
 // Convert a sounding pitch to movable-Do syllables using the key
 // estimated for the segment containing this note.
-// Major: tonic = Do. Minor: tonic = La (natural-minor reference).
-function getMovableDoLabel(midi, segment){
+// Mode A: major tonic = Do; minor tonic = La.
+// Mode B: major tonic = Do; minor tonic = Do.
+function getMovableDoLabel(midi, segment, minorTonicDo = false){
 if (!segment || !Number.isFinite(Number(segment.rootPc)) || !segment.estKey) {
 return "";
 }
@@ -3420,11 +3422,17 @@ const majorSyllables = [
 "Do", "Di/Ra", "Re", "Ri/Me", "Mi", "Fa",
 "Fi/Se", "Sol", "Si/Le", "La", "Li/Te", "Ti"
 ];
-const minorSyllables = [
+const minorLaSyllables = [
 "La", "Li", "Ti", "Do", "Di", "Re",
 "Ri", "Mi", "Fa", "Fi", "Sol", "Si"
 ];
-return (isMinor ? minorSyllables : majorSyllables)[interval];
+// In the Do-based minor option, the minor tonic is Do and the
+// remaining chromatic syllables follow the same tonic-based mapping
+// used for major keys.
+if (isMinor && !minorTonicDo) {
+return minorLaSyllables[interval];
+}
+return majorSyllables[interval];
 }
 function getLabel(midi, n_id, songId, startTick, noteOverride = null){
 const estimatedSegment = estimatedKeySegments.find(segment =>
@@ -3456,7 +3464,9 @@ nl = spelling.name || (spelling.letter +
 (spelling.alteration < 0 ? "b" : spelling.alteration > 0 ? "#" : ""));
 }
 }else if (practiceSettings.noteTextType === 23){
-nl = getMovableDoLabel(midi, estimatedSegment);
+nl = getMovableDoLabel(midi, estimatedSegment, false);
+}else if (practiceSettings.noteTextType === 24){
+nl = getMovableDoLabel(midi, estimatedSegment, true);
 }else if (practiceSettings.noteTextType === 3){
 nl = (midi % 12).toString(12);
 }else if (practiceSettings.noteTextType === 4){
