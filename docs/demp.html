@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp464
+demp466
 </title>
 <style>
 .fingerInput{
@@ -3405,34 +3405,70 @@ if (sharpKeys.includes(baseKeyName)) return "sharp";
 // Default
 return "sharp";
 }
-// Convert a sounding pitch to movable-Do syllables using the key
-// estimated for the segment containing this note.
-// Mode A: major tonic = Do; minor tonic = La.
-// Mode B: major tonic = Do; minor tonic = Do.
+// Convert a sounding pitch to one movable-Do syllable.
+// The segment's estimated key and scale determine the diatonic degree;
+// the spelling selected by Stage 1/2 determines the chromatic syllable.
+// No enharmonic alternatives are displayed.
 function getMovableDoLabel(midi, segment, minorTonicDo = false){
-if (!segment || !Number.isFinite(Number(segment.rootPc)) || !segment.estKey) {
-return "";
-}
+if (!segment || segment.rootPc == null || !segment.estKey) return "";
+
+const keyText = String(segment.estKey).trim().replace(/\s*\([NHM]\)\s*$/i, "");
+const rootMatch = keyText.match(/^([A-Ga-g])([#b]?)/);
+if (!rootMatch) return "";
+
+const rootLetter = rootMatch[1].toUpperCase();
+const letterOrder = ["C", "D", "E", "F", "G", "A", "B"];
+const naturalPc = { C:0, D:2, E:4, F:5, G:7, A:9, B:11 };
+const rootLetterIndex = letterOrder.indexOf(rootLetter);
 const rootPc = ((Number(segment.rootPc) % 12) + 12) % 12;
 const pc = ((Number(midi) % 12) + 12) % 12;
-const interval = (pc - rootPc + 12) % 12;
-const keyName = String(segment.estKey).replace(/\([NHM]\)$/, "");
-const isMinor = /m$/.test(keyName) && !/M$/.test(keyName);
-const majorSyllables = [
-"Do", "Di/Ra", "Re", "Ri/Me", "Mi", "Fa",
-"Fi/Se", "Sol", "Si/Le", "La", "Li/Te", "Ti"
-];
-const minorLaSyllables = [
-"La", "Li", "Ti", "Do", "Di", "Re",
-"Ri", "Mi", "Fa", "Fi", "Sol", "Si"
-];
-// In the Do-based minor option, the minor tonic is Do and the
-// remaining chromatic syllables follow the same tonic-based mapping
-// used for major keys.
-if (isMinor && !minorTonicDo) {
-return minorLaSyllables[interval];
+const isMinor = /m$/.test(keyText) && !/M$/.test(keyText);
+const scaleType = isMinor ? (segment.estScaleType || "N") : "major";
+
+let scaleIntervals;
+let baseSyllables;
+if (!isMinor) {
+scaleIntervals = [0,2,4,5,7,9,11];
+baseSyllables = ["Do","Re","Mi","Fa","Sol","La","Ti"];
+} else if (minorTonicDo) {
+scaleIntervals = scaleType === "H" ? [0,2,3,5,7,8,11]
+: scaleType === "M" ? [0,2,3,5,7,9,11]
+: [0,2,3,5,7,8,10];
+baseSyllables = ["Do","Re","Me","Fa","Sol","Le","Te"];
+} else {
+scaleIntervals = scaleType === "H" ? [0,2,3,5,7,8,11]
+: scaleType === "M" ? [0,2,3,5,7,9,11]
+: [0,2,3,5,7,8,10];
+baseSyllables = ["La","Ti","Do","Re","Mi","Fa","Sol"];
 }
-return majorSyllables[interval];
+
+const spelling = stage3SpellingForMidi(Number(midi), segment);
+if (!spelling || !spelling.letter) return "";
+
+const degree = (letterOrder.indexOf(spelling.letter) - rootLetterIndex + 7) % 7;
+const expectedPc = (rootPc + scaleIntervals[degree]) % 12;
+let delta = (pc - expectedPc + 12) % 12;
+if (delta > 6) delta -= 12;
+
+const chromatic = {
+"Do": { "-1":"Ti", "1":"Di" },
+"Re": { "-1":"Ra", "1":"Ri" },
+"Mi": { "-1":"Me", "1":"Fi" },
+"Fa": { "-1":"Mi", "1":"Fi" },
+"Sol": { "-1":"Se", "1":"Si" },
+"La": { "-1":"Le", "1":"Li" },
+"Ti": { "-1":"Te", "1":"Do" },
+"Me": { "-1":"Re", "1":"Mi" },
+"Le": { "-1":"Sol", "1":"La" },
+"Te": { "-1":"La", "1":"Ti" }
+};
+
+const base = baseSyllables[degree];
+if (delta === 0) return base;
+if (delta === -1 || delta === 1) {
+return chromatic[base]?.[String(delta)] || base;
+}
+return base;
 }
 function getLabel(midi, n_id, songId, startTick, noteOverride = null){
 const estimatedSegment = estimatedKeySegments.find(segment =>
