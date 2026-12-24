@@ -5,7 +5,7 @@
 <meta name="viewport"
 content="width=device-width,initial-scale=1">
 <title>
-demp468
+demp469
 </title>
 <style>
 .fingerInput{
@@ -3410,7 +3410,12 @@ return "sharp";
 function getMovableDoLabel(midi, segment, minorTonicDo = false){
 if (!segment || segment.rootPc == null || !segment.estKey) return "";
 
-const keyText = String(segment.estKey).trim().replace(/\s*\([NHM]\)\s*$/i, "");
+const rawKeyText = String(segment.estKey).trim();
+// Stage 1/2 may encode the minor scale type in the key label (e.g. Cm(H)).
+// Prefer the explicit segment field, but recover the suffix when a caller's
+// segment object does not carry estScaleType through to the label routine.
+const suffixMatch = rawKeyText.match(/\(\s*([NHM])\s*\)\s*$/i);
+const keyText = rawKeyText.replace(/\s*\([NHM]\)\s*$/i, "");
 const rootMatch = keyText.match(/^([A-Ga-g])([#b]?)/);
 if (!rootMatch) return "";
 
@@ -3421,7 +3426,12 @@ const rootLetterIndex = letterOrder.indexOf(rootLetter);
 const rootPc = ((Number(segment.rootPc) % 12) + 12) % 12;
 const pc = ((Number(midi) % 12) + 12) % 12;
 const isMinor = /m$/.test(keyText) && !/M$/.test(keyText);
-const scaleType = isMinor ? (segment.estScaleType || "N") : "major";
+const suppliedScaleType = String(segment.estScaleType || "").trim().toUpperCase();
+const scaleType = isMinor
+? (["N", "H", "M"].includes(suppliedScaleType)
+? suppliedScaleType
+: (suffixMatch ? suffixMatch[1].toUpperCase() : "N"))
+: "major";
 
 let scaleIntervals;
 let baseSyllables;
@@ -3432,12 +3442,23 @@ baseSyllables = ["Do","Re","Mi","Fa","Sol","La","Ti"];
 scaleIntervals = scaleType === "H" ? [0,2,3,5,7,8,11]
 : scaleType === "M" ? [0,2,3,5,7,9,11]
 : [0,2,3,5,7,8,10];
-baseSyllables = ["Do","Re","Me","Fa","Sol","Le","Te"];
+// In harmonic/melodic minor, the raised seventh is Ti, not Te.
+// Melodic minor also raises the sixth from Le to La.
+baseSyllables = scaleType === "H"
+? ["Do","Re","Me","Fa","Sol","Le","Ti"]
+: scaleType === "M"
+? ["Do","Re","Me","Fa","Sol","La","Ti"]
+: ["Do","Re","Me","Fa","Sol","Le","Te"];
 } else {
 scaleIntervals = scaleType === "H" ? [0,2,3,5,7,8,11]
 : scaleType === "M" ? [0,2,3,5,7,9,11]
 : [0,2,3,5,7,8,10];
-baseSyllables = ["La","Ti","Do","Re","Mi","Fa","Sol"];
+// La-based minor names the raised seventh Si and raised sixth Fi.
+baseSyllables = scaleType === "H"
+? ["La","Ti","Do","Re","Mi","Fa","Si"]
+: scaleType === "M"
+? ["La","Ti","Do","Re","Mi","Fi","Si"]
+: ["La","Ti","Do","Re","Mi","Fa","Sol"];
 }
 
 const spelling = stage3SpellingForMidi(Number(midi), segment);
